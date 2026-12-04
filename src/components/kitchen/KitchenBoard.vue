@@ -1,5 +1,5 @@
+
 <script setup lang="ts">
-import { kitchenSlots } from '@/data/kitchenOrders'
 import type { KitchenOrder } from '@/types/kitchen'
 import OrderCard from './OrderCard.vue'
 
@@ -12,25 +12,29 @@ const emit = defineEmits<{
   complete: [id: number]
 }>()
 
-function slotStyle(id: number) {
-  const slot = kitchenSlots[id]
-  if (!slot) return undefined
+function slotStyle(index: number) {
   return {
-    gridColumn: String(slot.column),
-    gridRow: String(slot.row),
+    gridColumn: String((index % 3) + 1),
+    gridRow: String(Math.floor(index / 3) + 1),
   }
 }
 </script>
 
+
 <template>
   <section class="kds-board" aria-label="Papan pesanan dapur">
+    <p v-if="orders.length === 0" class="kds-empty">
+      Tidak ada pesanan saat ini
+    </p>
+
     <OrderCard
-      v-for="order in orders"
+      v-for="(order, index) in orders"
       :key="order.id"
       :order="order"
-      :style="slotStyle(order.id)"
+      :style="slotStyle(index)"
       @accept="emit('accept', $event)"
       @complete="emit('complete', $event)"
     />
   </section>
 </template>
+

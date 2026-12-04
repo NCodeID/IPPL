@@ -1,5 +1,11 @@
+
 <script setup lang="ts">
 import KitchenIcon from './KitchenIcon.vue'
+
+defineProps<{
+  isConnected: boolean
+  isLoading: boolean
+}>()
 </script>
 
 <template>
@@ -17,15 +23,31 @@ import KitchenIcon from './KitchenIcon.vue'
     <section class="kds-connection" aria-label="Koneksi sistem">
       <header class="kds-connection__title">
         <span>KONEKSI SISTEM</span>
-        <span class="kds-connection__dot" aria-hidden="true" />
+        <span
+          class="kds-connection__dot"
+          :class="{
+            'is-online': isConnected,
+            'is-offline': !isConnected && !isLoading,
+            'is-loading': isLoading,
+          }"
+          aria-hidden="true"
+        />
       </header>
+
       <p class="kds-connection__line">
         <span>KDS Sync</span>
-        <span class="kds-connection__ok">Online (14ms)</span>
+        <span v-if="isLoading">Memeriksa...</span>
+        <span v-else-if="isConnected" class="kds-connection__ok">
+          Online
+        </span>
+        <span v-else class="kds-connection__error">
+          Offline
+        </span>
       </p>
+
       <p class="kds-connection__line">
         <span>POS Terminal #1</span>
-        <span class="kds-connection__ok">Terhubung</span>
+        <span class="kds-connection__error">Belum terverifikasi</span>
       </p>
     </section>
   </aside>

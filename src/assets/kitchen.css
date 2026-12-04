@@ -99,8 +99,21 @@ body,
   width: 8px;
   height: 8px;
   border-radius: 50%;
+}
+
+.kds-connection__dot.is-online {
   background: #22c55e;
   box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.16);
+}
+
+.kds-connection__dot.is-offline {
+  background: #ef4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.16);
+}
+
+.kds-connection__dot.is-loading {
+  background: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.16);
 }
 
 .kds-connection__line {
@@ -115,6 +128,11 @@ body,
 
 .kds-connection__ok {
   color: #1faf62;
+  font-weight: 700;
+}
+
+.kds-connection__error {
+  color: #dc2626;
   font-weight: 700;
 }
 
@@ -552,4 +570,51 @@ body,
 
 .order-action--done {
   background: #00c853;
+}
+
+.kds-api-loading {
+  padding: 20px;
+  background: #fff;
+  border-radius: 12px;
+  color: #8a8178;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.kds-api-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  background: #fff1f0;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  color: #b42318;
+  font-size: 11px;
+}
+
+.kds-api-error button {
+  padding: 6px 12px;
+  border: none;
+  border-radius: 7px;
+  background: #ff9e43;
+  color: #fff;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.kds-empty {
+  grid-column: 1 / -1;
+  padding: 40px 20px;
+  background: #fff;
+  border-radius: 14px;
+  color: #8a8178;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  box-shadow: 0 8px 18px rgba(92, 58, 20, 0.06);
 }
