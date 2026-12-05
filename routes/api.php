@@ -1,5 +1,9 @@
 <?php
 
+use App\Http\Controllers\Akuntan\BestSellerController;
+use App\Http\Controllers\Akuntan\PurchaseRequestController;
+use App\Http\Controllers\Akuntan\SalesReportController;
+use App\Http\Controllers\Akuntan\SettlementController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\LogoutController;
 use App\Http\Controllers\Auth\RegisterController;
@@ -88,5 +92,33 @@ Route::middleware(['auth:sanctum', 'active', 'permission:manage_orders'])->group
         Route::get('/orders/{order}', [OrderController::class, 'show']);
         Route::post('/orders', [OrderController::class, 'store']);
         Route::post('/orders/{order}/serve', [OrderController::class, 'serve'])->middleware('role:runner');
+    },
+);
+
+Route::middleware(['auth:sanctum', 'active', 'permission:manage_purchase_requests'])->group(
+    function () {
+        Route::get('/purchase-requests', [PurchaseRequestController::class, 'index']);
+        Route::get('/purchase-requests/{purchaseRequest}', [PurchaseRequestController::class, 'show']);
+        Route::post('/purchase-requests/{purchaseRequest}/approve', [PurchaseRequestController::class, 'approve']);
+        Route::post('/purchase-requests/{purchaseRequest}/reject', [PurchaseRequestController::class, 'reject']);
+
+        Route::get('/settlements', [SettlementController::class, 'index']);
+        Route::get('/settlements/{purchaseRequest}', [SettlementController::class, 'show']);
+        Route::post('/settlements/{purchaseRequest}/complete', [SettlementController::class, 'complete']);
+        Route::post('/settlements/{purchaseRequest}/revision', [SettlementController::class, 'requestRevision']);
+    },
+);
+
+Route::middleware(['auth:sanctum', 'active', 'permission:manage_payments'])->group(
+    function () {
+        Route::get('/sales-reports', [SalesReportController::class, 'index']);
+        Route::get('/sales-reports/{order}', [SalesReportController::class, 'show']);
+    },
+);
+
+Route::middleware(['auth:sanctum', 'active', 'permission:manage_orders'])->group(
+    function () {
+        Route::get('/best-sellers', [BestSellerController::class, 'index']);
+        Route::get('/best-sellers/{product}', [BestSellerController::class, 'show']);
     },
 );
