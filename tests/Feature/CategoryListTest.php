@@ -57,17 +57,17 @@ test('user without manage orders cannot list categories', function () {
         ->assertJson(['message' => 'Tidak punya akses.']);
 });
 
-test('cashier receives only active categories ordered by name', function () {
+test('runner and cashier receive only active categories ordered by name', function (string $role) {
     catSeedRoles();
     catCategory('Dessert');
     catCategory('Beverage');
     catCategory('Archive', false);
 
-    $response = $this->actingAs(catUser('kasir', 'cat-kasir@pos.com'), 'sanctum')
+    $response = $this->actingAs(catUser($role, 'cat-user@pos.com'), 'sanctum')
         ->getJson('/api/categories')
         ->assertOk()
         ->assertJsonStructure(['data' => [['id', 'name']]]);
 
     expect(collect($response->json('data'))->pluck('name')->all())
         ->toBe(['Beverage', 'Dessert']);
-});
+})->with(['runner', 'kasir']);

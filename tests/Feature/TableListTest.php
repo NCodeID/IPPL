@@ -460,20 +460,21 @@ test('table seeder assigns capacities to every table and stays idempotent', func
 });
 
 /**
- * Tujuan: Memastikan seeder memperbarui kapasitas pada meja yang sudah ada.
- * Skenario: Meja 1, 2, dan 3 sudah ada dengan kapasitas awal 4, 4, dan 5, lalu DatabaseSeeder dijalankan.
- * Hasil yang diharapkan: Meja 1 menjadi 2 kursi, meja 2 menjadi 4 kursi, meja 3 menjadi 4 kursi, dan total meja menjadi 6.
+ * Tujuan: Memastikan seeder mempertahankan kapasitas pada meja yang sudah ada.
+ * Skenario: Meja 1, 2, dan 3 sudah ada dengan kapasitas awal 4, 4, dan 5, lalu DatabaseSeeder dijalankan dua kali.
+ * Hasil yang diharapkan: Kapasitas tetap 4, 4, dan 5, sedangkan meja yang belum ada dibuat dan total meja menjadi 6.
  */
-test('table seeder applies confirmed capacities to existing tables', function () {
+test('table seeder preserves existing capacities across repeated seeding', function () {
     listTable(1);
     listTable(2);
     listTable(3, true, 5);
 
     runTableSeeder();
+    runTableSeeder();
 
-    expect(Table::where('number', 1)->value('capacity'))->toBe(2)
+    expect(Table::where('number', 1)->value('capacity'))->toBe(4)
         ->and(Table::where('number', 2)->value('capacity'))->toBe(4)
-        ->and(Table::where('number', 3)->value('capacity'))->toBe(4)
+        ->and(Table::where('number', 3)->value('capacity'))->toBe(5)
         ->and(Table::count())->toBe(6);
 });
 

@@ -2,6 +2,8 @@
 
 use App\Models\Category;
 use App\Models\Ingredient;
+use App\Models\Order;
+use App\Models\Permission;
 use App\Models\Product;
 use App\Models\ProductRecipe;
 use App\Models\Role;
@@ -119,6 +121,7 @@ test('cashier can use every new order endpoint', function () {
             'order_type' => 'dine_in',
             'customer_name' => 'Budi',
             'table_id' => $table->id,
+            'hold_token' => $this->postJson("/api/tables/{$table->id}/hold")->assertCreated()->json('data.hold_token'),
             'items' => [['product_id' => $product->id, 'quantity' => 1]],
         ])
         ->assertCreated();
@@ -137,4 +140,36 @@ test('runner can create a takeaway order', function () {
         ])
         ->assertCreated()
         ->assertJsonPath('data.runner.id', $runner->id);
+});
+
+test('only runner kasir and admin may create orders while other roles get 403 even with manage_orders', function (string $role, int $status) {
+    rbacxSeedRoles();
+    $user = rbacxUser($role, 'rbacx-create-'.$role.'@pos.com');
+    $user->role->permissions()->syncWithoutDetaching(Permission::where('name', 'manage_orders')->pluck('id'));
+    [$product] = rbacxMenu();
+
+    $this->actingAs($user, 'sanctum')->postJson('/api/orders', [
+        'order_type' => 'takeaway', 'customer_name' => 'Budi',
+        'items' => [['product_id' => $product->id, 'quantity' => 1]],
+    ])->assertStatus($status);
+
+    expect(Order::count())->toBe($status === 201 ? 1 : 0)
+        ->and(Ingredient::sole()->stock)->toBe($status === 201 ? '9.50' : '10.00');
+})->with([['runner', 201], ['kasir', 201], ['admin', 201], ['dapur', 403], ['gudang', 403], ['akuntan', 403]]);
+
+test('kitchen keeps its existing order read endpoints after losing order creation', function () {
+    rbacxSeedRoles();
+    $chef = rbacxUser('dapur', 'rbacx-chef@pos.com');
+    [$product] = rbacxMenu();
+    $order = Order::create([
+        'order_number' => 'ORD-RBAC-KITCHEN', 'runner_id' => rbacxUser('runner', 'rbacx-creator@pos.com')->id,
+        'customer_name' => 'Budi', 'order_type' => 'takeaway', 'status' => 'pending', 'subtotal' => 25000, 'discount' => 0, 'tax' => 0,
+    ]);
+    $order->items()->create(['product_id' => $product->id, 'unit_price' => 25000, 'quantity' => 1]);
+
+    $this->actingAs($chef, 'sanctum');
+    $this->getJson('/api/kitchen/orders')->assertOk()->assertJsonPath('data.0.id', $order->id);
+    $this->getJson('/api/categories')->assertOk();
+    $this->getJson('/api/products')->assertOk();
+    $this->postJson('/api/kitchen/orders/'.$order->id.'/accept')->assertOk();
 });

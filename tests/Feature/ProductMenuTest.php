@@ -89,7 +89,7 @@ test('user without manage orders cannot list products', function () {
         ->assertForbidden();
 });
 
-test('menu search matches product name and description', function () {
+test('menu search matches product name and description for runner and cashier', function (string $role) {
     menuSeedRoles();
     $category = menuCategory('Main Course');
     $ingredient = menuIngredient('Beras', '100.00');
@@ -100,16 +100,16 @@ test('menu search matches product name and description', function () {
     $mie = menuProduct($category, 'Mie Goreng', 22000);
     menuRecipe($mie, $ingredient, '0.20');
 
-    $cashier = menuUser('kasir', 'menu-search@pos.com');
+    $cashier = menuUser($role, 'menu-search@pos.com');
 
     $byName = $this->actingAs($cashier, 'sanctum')->getJson('/api/products?search=mie')->assertOk();
     expect(collect($byName->json('data'))->pluck('name')->all())->toBe(['Mie Goreng']);
 
     $byDescription = $this->actingAs($cashier, 'sanctum')->getJson('/api/products?search=pedas')->assertOk();
     expect(collect($byDescription->json('data'))->pluck('name')->all())->toBe(['Nasi Goreng']);
-});
+})->with(['runner', 'kasir']);
 
-test('menu can be filtered by category', function () {
+test('menu can be filtered by category and search for runner and cashier', function (string $role) {
     menuSeedRoles();
     $main = menuCategory('Main Course');
     $beverage = menuCategory('Beverage');
@@ -121,7 +121,7 @@ test('menu can be filtered by category', function () {
     $teh = menuProduct($beverage, 'Es Teh Manis', 5000);
     menuRecipe($teh, $ingredient, '0.01');
 
-    $cashier = menuUser('kasir', 'menu-filter@pos.com');
+    $cashier = menuUser($role, 'menu-filter@pos.com');
 
     $response = $this->actingAs($cashier, 'sanctum')
         ->getJson("/api/products?category_id={$beverage->id}")
@@ -129,11 +129,16 @@ test('menu can be filtered by category', function () {
 
     expect(collect($response->json('data'))->pluck('name')->all())->toBe(['Es Teh Manis']);
 
+    $matching = $this->getJson("/api/products?category_id={$beverage->id}&search=manis")->assertOk();
+    expect(collect($matching->json('data'))->pluck('name')->all())->toBe(['Es Teh Manis']);
+    $otherCategory = $this->getJson("/api/products?category_id={$beverage->id}&search=goreng")->assertOk();
+    expect($otherCategory->json('data'))->toBeEmpty();
+
     $this->actingAs($cashier, 'sanctum')
         ->getJson('/api/products?category_id=999')
         ->assertUnprocessable()
         ->assertJsonValidationErrors('category_id');
-});
+})->with(['runner', 'kasir']);
 
 test('inactive products and products in inactive categories are excluded', function () {
     menuSeedRoles();

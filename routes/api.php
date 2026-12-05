@@ -90,8 +90,8 @@ Route::middleware(['auth:sanctum', 'active', 'permission:manage_orders'])->group
         Route::get('/products', [ProductController::class, 'index']);
         Route::get('/orders/monitor', [OrderController::class, 'monitor']);
         Route::get('/orders/{order}', [OrderController::class, 'show']);
-        Route::post('/orders', [OrderController::class, 'store']);
-        Route::post('/orders/{order}/serve', [OrderController::class, 'serve'])->middleware('role:runner');
+        Route::post('/orders', [OrderController::class, 'store'])->middleware('role:runner,kasir,admin');
+        Route::post('/orders/{order}/serve', [OrderController::class, 'serve'])->middleware('role:runner,kasir');
     },
 );
 

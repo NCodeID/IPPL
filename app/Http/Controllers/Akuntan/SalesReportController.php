@@ -305,7 +305,7 @@ class SalesReportController extends Controller
         path: '/api/sales-reports/{order}',
         operationId: 'salesReportShow',
         summary: 'Detail struk transaksi penjualan',
-        description: 'Menampilkan detail lengkap transaksi: info order, daftar item, rincian bill (subtotal, diskon, dasar pengenaan pajak, PB1 10%, total bayar), dan informasi pembayaran.',
+        description: 'Menampilkan detail lengkap transaksi: info order, daftar item, rincian bill (subtotal, diskon, biaya layanan, dasar pengenaan pajak = subtotal - diskon + biaya layanan, PB1 10%, total bayar), dan informasi pembayaran.',
         tags: ['Sales Reports'],
         security: [['sanctum' => []]],
         parameters: [
@@ -358,12 +358,13 @@ class SalesReportController extends Controller
                                 new OA\Property(
                                     property: 'bill',
                                     properties: [
-                                        new OA\Property(property: 'subtotal', type: 'integer', example: 100000),
-                                        new OA\Property(property: 'discount', type: 'integer', example: 10000),
-                                        new OA\Property(property: 'tax_base', type: 'integer', example: 90000),
-                                        new OA\Property(property: 'tax', type: 'integer', example: 9000),
+                                        new OA\Property(property: 'subtotal', type: 'integer', example: 160000),
+                                        new OA\Property(property: 'discount', type: 'integer', example: 0),
+                                        new OA\Property(property: 'service_charge', type: 'integer', example: 8000),
+                                        new OA\Property(property: 'tax_base', type: 'integer', example: 168000, description: 'subtotal - discount + service_charge'),
+                                        new OA\Property(property: 'tax', type: 'integer', example: 16800),
                                         new OA\Property(property: 'tax_rate', type: 'integer', example: 10),
-                                        new OA\Property(property: 'total', type: 'integer', example: 99000),
+                                        new OA\Property(property: 'total', type: 'integer', example: 184800),
                                     ],
                                     type: 'object',
                                 ),
@@ -401,7 +402,8 @@ class SalesReportController extends Controller
 
         $subtotal = (int) $order->subtotal;
         $discount = (int) $order->discount;
-        $taxBase = $subtotal - $discount;
+        $serviceCharge = (int) $order->service_charge;
+        $taxBase = $subtotal - $discount + $serviceCharge;
         $tax = (int) $order->tax;
         $total = (int) $order->total;
 
@@ -430,6 +432,7 @@ class SalesReportController extends Controller
                 'bill' => [
                     'subtotal' => $subtotal,
                     'discount' => $discount,
+                    'service_charge' => $serviceCharge,
                     'tax_base' => $taxBase,
                     'tax' => $tax,
                     'tax_rate' => 10,

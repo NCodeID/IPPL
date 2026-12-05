@@ -7,7 +7,9 @@ use App\Models\Role;
 use App\Models\Table;
 use App\Models\User;
 use Database\Seeders\PermissionSeeder;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 
 uses(RefreshDatabase::class);
 
@@ -206,6 +208,30 @@ test('counts include zeros for visible statuses with no orders', function () {
     ]);
 });
 
+test('monitor total equals status buckets when an order is inserted between database reads', function (string $role) {
+    monSeedRoles();
+    $runner = monUser('runner', 'mon-invariant-runner@pos.com');
+    $user = $role === 'runner' ? $runner : monUser('kasir', 'mon-invariant-cashier@pos.com');
+    monCreateOrder($runner);
+    $countQueries = 0;
+
+    DB::listen(function (QueryExecuted $query) use (&$countQueries, $runner): void {
+        if (str_starts_with($query->sql, 'select count(*) as `aggregate` from `orders`')) {
+            $countQueries++;
+            if ($countQueries === 1) {
+                monCreateOrder($runner);
+            }
+        }
+    });
+
+    $response = $this->actingAs($user, 'sanctum')->getJson('/api/orders/monitor')->assertOk();
+    $counts = $response->json('counts');
+
+    expect($counts['total'])->toBe(array_sum($counts['by_status']));
+    expect($countQueries)->toBe(1);
+    expect(Order::count())->toBe(2);
+})->with(['runner', 'kasir']);
+
 test('status filter filters orders while total counts remain stable', function () {
     monSeedRoles();
     $cashier = monUser('kasir', 'mon-cashier-filter@pos.com');
@@ -223,9 +249,10 @@ test('status filter filters orders while total counts remain stable', function (
     expect($data)->toHaveCount(2);
     expect(collect($data)->every(fn (array $card): bool => $card['status'] === Order::STATUS_COOKING))->toBeTrue();
 
-    expect($response->json('counts.total'))->toBe(3);
-    expect($response->json('counts.by_status.cooking'))->toBe(2);
-    expect($response->json('counts.by_status.pending'))->toBe(1);
+    expect($response->json('counts'))->toBe([
+        'total' => 3,
+        'by_status' => ['pending' => 1, 'cooking' => 2, 'ready' => 0, 'served' => 0],
+    ]);
     expect($response->json('meta.total'))->toBe(2);
 });
 
@@ -265,9 +292,9 @@ test('status all returns all role visible orders', function () {
     expect($response->json('meta.total'))->toBe(2);
 });
 
-test('card payload contains all required attributes and sum of item quantities', function () {
+test('card payload contains all required attributes and sum of item quantities', function (string $role) {
     monSeedRoles();
-    $cashier = monUser('kasir', 'mon-cashier-card@pos.com');
+    $cashier = monUser($role, 'mon-card-reader@pos.com');
     $runner = monUser('runner', 'mon-runner-card@pos.com');
     $table = Table::create(['number' => 7, 'capacity' => 6, 'is_active' => true]);
     $product = monProduct();
@@ -302,7 +329,7 @@ test('card payload contains all required attributes and sum of item quantities',
         'items_count' => 5,
     ]);
     expect($card['created_at'])->not->toBeNull();
-});
+})->with(['runner', 'kasir']);
 
 test('takeaway order returns null table_number on card payload', function () {
     monSeedRoles();
@@ -360,7 +387,46 @@ test('monitor endpoint supports pagination', function () {
 
     expect($responsePage3->json('data'))->toHaveCount(1);
     expect($responsePage3->json('meta.current_page'))->toBe(3);
+
+    foreach ([$responsePage1, $responsePage2, $responsePage3] as $response) {
+        expect($response->json('counts'))->toBe([
+            'total' => 5,
+            'by_status' => ['pending' => 5, 'cooking' => 0, 'ready' => 0, 'served' => 0],
+        ]);
+    }
 });
+
+test('monitor pagination keeps newest first ordering with descending id ties for both roles', function (string $role) {
+    $this->travelTo(now()->startOfSecond());
+    monSeedRoles();
+    $user = monUser($role, 'mon-ordering@pos.com');
+    $newerFirst = monCreateOrder($user);
+    $this->travelTo($newerFirst->created_at->copy()->subMinute());
+    $olderFirst = monCreateOrder($user);
+    $this->travelTo($newerFirst->created_at);
+    $newerSecond = monCreateOrder($user);
+    $this->travelTo($olderFirst->created_at);
+    $olderSecond = monCreateOrder($user);
+
+    $first = $this->actingAs($user, 'sanctum')->getJson('/api/orders/monitor?per_page=2&page=1')->assertOk();
+    $second = $this->getJson('/api/orders/monitor?per_page=2&page=2')->assertOk();
+
+    expect(array_column($first->json('data'), 'id'))->toBe([$newerSecond->id, $newerFirst->id]);
+    expect(array_column($second->json('data'), 'id'))->toBe([$olderSecond->id, $olderFirst->id]);
+})->with(['runner', 'kasir']);
+
+test('repeated monitor polling returns stable data without changing the order', function (string $role) {
+    monSeedRoles();
+    $user = monUser($role, 'mon-polling@pos.com');
+    $order = monCreateOrder($user);
+    $before = $order->fresh()->getAttributes();
+
+    $first = $this->actingAs($user, 'sanctum')->getJson('/api/orders/monitor')->assertOk();
+    $second = $this->getJson('/api/orders/monitor')->assertOk();
+
+    expect($second->json())->toBe($first->json());
+    expect($order->fresh()->getAttributes())->toBe($before);
+})->with(['runner', 'kasir']);
 
 test('order model scopes filter properly', function () {
     monSeedRoles();

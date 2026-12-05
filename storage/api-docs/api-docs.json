@@ -756,7 +756,7 @@
                     "Orders"
                 ],
                 "summary": "Membuat order baru",
-                "description": "Membuat order beserta item-nya. Runner dan kasir dine_in wajib membawa hold_token miliknya yang valid; hold dikonsumsi atomik bersama order dan stok. Role lain yang berizin tetap dapat memesan meja tanpa hold, tetapi tidak dapat melewati hold aktif. Takeaway tidak memerlukan hold.",
+                "description": "Membuat order beserta item-nya. Runner dan kasir dine_in wajib membawa hold_token miliknya yang valid; hold dikonsumsi atomik bersama order dan stok. Hanya role runner, kasir dan admin yang dapat membuat order; admin dapat memesan meja tanpa hold, tetapi tidak dapat melewati hold aktif. Takeaway tidak memerlukan hold.",
                 "operationId": "orderStore",
                 "requestBody": {
                     "required": true,
@@ -955,7 +955,7 @@
                         "description": "Tidak terautentikasi"
                     },
                     "403": {
-                        "description": "Tidak memiliki permission manage_orders atau akun tidak aktif"
+                        "description": "Role bukan runner/kasir/admin, tidak memiliki permission manage_orders atau akun tidak aktif"
                     },
                     "422": {
                         "description": "Validasi gagal, meja tidak tersedia, produk tidak dapat dipesan, atau stok tidak mencukupi"
@@ -980,7 +980,7 @@
                     "Orders"
                 ],
                 "summary": "Mengambil ringkasan bill pesanan",
-                "description": "Mengembalikan detail pesanan dan rincian bill untuk role kasir dan runner. Harga item menggunakan harga transaksi yang tersimpan. Biaya layanan 5% dan pajak 10% dihitung dari subtotal item; endpoint hanya membaca data.",
+                "description": "Mengembalikan detail pesanan dan rincian bill untuk role kasir dan runner. Harga item menggunakan harga transaksi yang tersimpan. Biaya layanan 5% dihitung dari subtotal item dan pajak PB1 10% dihitung dari subtotal item ditambah biaya layanan; endpoint hanya membaca data.",
                 "operationId": "orderBillSummary",
                 "parameters": [
                     {
@@ -1078,7 +1078,7 @@
                                                         },
                                                         "tax": {
                                                             "type": "integer",
-                                                            "example": 5000
+                                                            "example": 5250
                                                         },
                                                         "tax_rate": {
                                                             "type": "integer",
@@ -1087,12 +1087,12 @@
                                                         "tax_basis": {
                                                             "type": "string",
                                                             "enum": [
-                                                                "subtotal"
+                                                                "subtotal_plus_service_charge"
                                                             ]
                                                         },
                                                         "total": {
                                                             "type": "integer",
-                                                            "example": 57500
+                                                            "example": 57750
                                                         }
                                                     },
                                                     "type": "object"
@@ -1231,7 +1231,7 @@
                                                         "format": "date-time"
                                                     },
                                                     "bill_preview": {
-                                                        "description": "Rincian bill sama dengan detail order; subtotal dari item historis, service/tax independen, bukan orders.total provisional.",
+                                                        "description": "Rincian bill sama dengan detail order; subtotal dari item historis, service 5% dari subtotal, tax 10% dari subtotal + service, bukan orders.total provisional.",
                                                         "type": "object"
                                                     },
                                                     "payment_in_progress": {
@@ -1279,8 +1279,8 @@
                 "tags": [
                     "Orders"
                 ],
-                "summary": "Runner menandai pesanan ready sebagai served",
-                "description": "Memerlukan akun aktif, role runner dan permission manage_orders. Runner tidak harus pembuat pesanan. Berlaku untuk dine_in dan takeaway; hanya ready ke served, tanpa request body. Permintaan berulang atau status lain ditolak 409.",
+                "summary": "Runner atau kasir (khusus takeaway) menandai pesanan ready sebagai served",
+                "description": "Memerlukan akun aktif, role runner atau kasir dan permission manage_orders. Pelaku tidak harus pembuat pesanan. Runner berlaku untuk dine_in dan takeaway; kasir hanya untuk takeaway (dine_in ditolak 403). Hanya ready ke served, tanpa request body. Permintaan berulang atau status lain ditolak 409.",
                 "operationId": "orderServe",
                 "parameters": [
                     {
@@ -1323,7 +1323,7 @@
                         "description": "Tidak terautentikasi"
                     },
                     "403": {
-                        "description": "Akun tidak aktif, bukan runner, atau tidak memiliki manage_orders"
+                        "description": "Akun tidak aktif, bukan runner/kasir, kasir pada pesanan dine_in, atau tidak memiliki manage_orders"
                     },
                     "404": {
                         "description": "Pesanan tidak ditemukan"
@@ -2670,6 +2670,175 @@
                     },
                     "503": {
                         "description": "Penyimpanan hold tidak tersedia; operasi ditolak"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": []
+                    }
+                ]
+            }
+        },
+        "/api/sales-reports/{order}": {
+            "get": {
+                "tags": [
+                    "Sales Reports"
+                ],
+                "summary": "Detail struk transaksi penjualan",
+                "description": "Menampilkan detail lengkap transaksi: info order, daftar item, rincian bill (subtotal, diskon, biaya layanan, dasar pengenaan pajak = subtotal - diskon + biaya layanan, PB1 10%, total bayar), dan informasi pembayaran.",
+                "operationId": "salesReportShow",
+                "parameters": [
+                    {
+                        "name": "order",
+                        "in": "path",
+                        "description": "ID order yang sudah completed",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "example": 42
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Detail struk transaksi",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "properties": {
+                                                "id": {
+                                                    "type": "integer",
+                                                    "example": 42
+                                                },
+                                                "order_number": {
+                                                    "type": "string",
+                                                    "example": "ORD-20261108-143000-A1B2"
+                                                },
+                                                "status": {
+                                                    "type": "string",
+                                                    "example": "Lunas"
+                                                },
+                                                "payment_method_type": {
+                                                    "type": "string",
+                                                    "example": "cash"
+                                                },
+                                                "payment_method_name": {
+                                                    "type": "string",
+                                                    "example": "Tunai"
+                                                },
+                                                "completed_at": {
+                                                    "type": "string",
+                                                    "format": "date-time"
+                                                },
+                                                "table_number": {
+                                                    "type": "integer",
+                                                    "example": 5,
+                                                    "nullable": true
+                                                },
+                                                "order_type": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "dine_in",
+                                                        "takeaway"
+                                                    ]
+                                                },
+                                                "cashier": {
+                                                    "properties": {
+                                                        "id": {
+                                                            "type": "integer"
+                                                        },
+                                                        "name": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "type": "object",
+                                                    "nullable": true
+                                                },
+                                                "items": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "properties": {
+                                                            "product_name": {
+                                                                "type": "string",
+                                                                "example": "Nasi Goreng"
+                                                            },
+                                                            "quantity": {
+                                                                "type": "integer",
+                                                                "example": 2
+                                                            },
+                                                            "unit_price": {
+                                                                "type": "integer",
+                                                                "example": 25000
+                                                            },
+                                                            "subtotal": {
+                                                                "type": "integer",
+                                                                "example": 50000
+                                                            }
+                                                        },
+                                                        "type": "object"
+                                                    }
+                                                },
+                                                "bill": {
+                                                    "properties": {
+                                                        "subtotal": {
+                                                            "type": "integer",
+                                                            "example": 160000
+                                                        },
+                                                        "discount": {
+                                                            "type": "integer",
+                                                            "example": 0
+                                                        },
+                                                        "service_charge": {
+                                                            "type": "integer",
+                                                            "example": 8000
+                                                        },
+                                                        "tax_base": {
+                                                            "description": "subtotal - discount + service_charge",
+                                                            "type": "integer",
+                                                            "example": 168000
+                                                        },
+                                                        "tax": {
+                                                            "type": "integer",
+                                                            "example": 16800
+                                                        },
+                                                        "tax_rate": {
+                                                            "type": "integer",
+                                                            "example": 10
+                                                        },
+                                                        "total": {
+                                                            "type": "integer",
+                                                            "example": 184800
+                                                        }
+                                                    },
+                                                    "type": "object"
+                                                },
+                                                "total_menu": {
+                                                    "type": "integer",
+                                                    "example": 3
+                                                },
+                                                "total_pcs": {
+                                                    "type": "integer",
+                                                    "example": 5
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Tidak terautentikasi"
+                    },
+                    "403": {
+                        "description": "Tidak memiliki permission manage_payments atau akun tidak aktif"
+                    },
+                    "404": {
+                        "description": "Transaksi tidak ditemukan atau belum completed/lunas"
                     }
                 },
                 "security": [

@@ -133,7 +133,7 @@ class OrderController extends Controller
         path: '/api/orders',
         operationId: 'orderStore',
         summary: 'Membuat order baru',
-        description: 'Membuat order beserta item-nya. Runner dan kasir dine_in wajib membawa hold_token miliknya yang valid; hold dikonsumsi atomik bersama order dan stok. Role lain yang berizin tetap dapat memesan meja tanpa hold, tetapi tidak dapat melewati hold aktif. Takeaway tidak memerlukan hold.',
+        description: 'Membuat order beserta item-nya. Runner dan kasir dine_in wajib membawa hold_token miliknya yang valid; hold dikonsumsi atomik bersama order dan stok. Hanya role runner, kasir dan admin yang dapat membuat order; admin dapat memesan meja tanpa hold, tetapi tidak dapat melewati hold aktif. Takeaway tidak memerlukan hold.',
         tags: ['Orders'],
         security: [['sanctum' => []]],
         requestBody: new OA\RequestBody(
@@ -236,7 +236,7 @@ class OrderController extends Controller
                 ),
             ),
             new OA\Response(response: 401, description: 'Tidak terautentikasi'),
-            new OA\Response(response: 403, description: 'Tidak memiliki permission manage_orders atau akun tidak aktif'),
+            new OA\Response(response: 403, description: 'Role bukan runner/kasir/admin, tidak memiliki permission manage_orders atau akun tidak aktif'),
             new OA\Response(response: 422, description: 'Validasi gagal, meja tidak tersedia, produk tidak dapat dipesan, atau stok tidak mencukupi'),
             new OA\Response(response: 409, description: 'Runner atau kasir dine_in tidak memiliki hold/token yang cocok, atau meja memiliki hold aktif milik instance lain'),
             new OA\Response(response: 503, description: 'Penyimpanan hold tidak tersedia; order dine_in tidak dibuat'),
@@ -246,7 +246,7 @@ class OrderController extends Controller
         path: '/api/orders/{order}',
         operationId: 'orderBillSummary',
         summary: 'Mengambil ringkasan bill pesanan',
-        description: 'Mengembalikan detail pesanan dan rincian bill untuk role kasir dan runner. Harga item menggunakan harga transaksi yang tersimpan. Biaya layanan 5% dan pajak 10% dihitung dari subtotal item; endpoint hanya membaca data.',
+        description: 'Mengembalikan detail pesanan dan rincian bill untuk role kasir dan runner. Harga item menggunakan harga transaksi yang tersimpan. Biaya layanan 5% dihitung dari subtotal item dan pajak PB1 10% dihitung dari subtotal item ditambah biaya layanan; endpoint hanya membaca data.',
         tags: ['Orders'],
         security: [['sanctum' => []]],
         parameters: [
@@ -295,10 +295,10 @@ class OrderController extends Controller
                                         new OA\Property(property: 'discount', type: 'integer', example: 0),
                                         new OA\Property(property: 'service_charge', type: 'integer', example: 2500),
                                         new OA\Property(property: 'service_rate', type: 'integer', example: 5),
-                                        new OA\Property(property: 'tax', type: 'integer', example: 5000),
+                                        new OA\Property(property: 'tax', type: 'integer', example: 5250),
                                         new OA\Property(property: 'tax_rate', type: 'integer', example: 10),
-                                        new OA\Property(property: 'tax_basis', type: 'string', enum: ['subtotal']),
-                                        new OA\Property(property: 'total', type: 'integer', example: 57500),
+                                        new OA\Property(property: 'tax_basis', type: 'string', enum: ['subtotal_plus_service_charge']),
+                                        new OA\Property(property: 'total', type: 'integer', example: 57750),
                                     ],
                                 ),
                             ],
@@ -523,7 +523,7 @@ class OrderController extends Controller
                         new OA\Property(property: 'status', type: 'string'),
                         new OA\Property(property: 'table', type: 'object', nullable: true, description: 'id dan number bila terkait meja'),
                         new OA\Property(property: 'created_at', type: 'string', format: 'date-time'),
-                        new OA\Property(property: 'bill_preview', type: 'object', description: 'Rincian bill sama dengan detail order; subtotal dari item historis, service/tax independen, bukan orders.total provisional.'),
+                        new OA\Property(property: 'bill_preview', type: 'object', description: 'Rincian bill sama dengan detail order; subtotal dari item historis, service 5% dari subtotal, tax 10% dari subtotal + service, bukan orders.total provisional.'),
                         new OA\Property(property: 'payment_in_progress', type: 'boolean'),
                         new OA\Property(property: 'can_initiate_payment', type: 'boolean', description: 'Kesiapan menurut status/attempt saat dibaca, bukan jaminan transaksi atau endpoint pembayaran yang sudah tersedia.'),
                     ])),
@@ -637,8 +637,8 @@ class OrderController extends Controller
     #[OA\Post(
         path: '/api/orders/{order}/serve',
         operationId: 'orderServe',
-        summary: 'Runner menandai pesanan ready sebagai served',
-        description: 'Memerlukan akun aktif, role runner dan permission manage_orders. Runner tidak harus pembuat pesanan. Berlaku untuk dine_in dan takeaway; hanya ready ke served, tanpa request body. Permintaan berulang atau status lain ditolak 409.',
+        summary: 'Runner atau kasir (khusus takeaway) menandai pesanan ready sebagai served',
+        description: 'Memerlukan akun aktif, role runner atau kasir dan permission manage_orders. Pelaku tidak harus pembuat pesanan. Runner berlaku untuk dine_in dan takeaway; kasir hanya untuk takeaway (dine_in ditolak 403). Hanya ready ke served, tanpa request body. Permintaan berulang atau status lain ditolak 409.',
         tags: ['Orders'],
         security: [['sanctum' => []]],
         parameters: [new OA\PathParameter(name: 'order', required: true, schema: new OA\Schema(type: 'integer'))],
@@ -650,13 +650,15 @@ class OrderController extends Controller
                 ]),
             ])),
             new OA\Response(response: 401, description: 'Tidak terautentikasi'),
-            new OA\Response(response: 403, description: 'Akun tidak aktif, bukan runner, atau tidak memiliki manage_orders'),
+            new OA\Response(response: 403, description: 'Akun tidak aktif, bukan runner/kasir, kasir pada pesanan dine_in, atau tidak memiliki manage_orders'),
             new OA\Response(response: 404, description: 'Pesanan tidak ditemukan'),
             new OA\Response(response: 409, description: 'Status pesanan bukan ready, termasuk sudah served'),
         ],
     )]
-    public function serve(Order $order): JsonResponse
+    public function serve(Request $request, Order $order): JsonResponse
     {
+        abort_if($request->user()->hasRole('kasir') && $order->order_type !== 'takeaway', 403, 'Kasir hanya dapat menyajikan pesanan takeaway.');
+
         return DB::transaction(function () use ($order): JsonResponse {
             $updated = DB::table('orders')
                 ->where('id', $order->id)
@@ -890,7 +892,7 @@ class OrderController extends Controller
             abort_unless((int) $current->discount === 0, 409, 'Diskon lama memerlukan peninjauan; pembayaran tidak diubah.');
             abort_if($attempts->isNotEmpty(), 409, 'Quote dari percobaan lama tidak terbukti beku; rekonsiliasi diperlukan.');
             $subtotal = 0;
-            $limit = intdiv(PHP_INT_MAX - 50, 10);
+            $limit = intdiv(PHP_INT_MAX - 50, 11);
             foreach ($current->items()->lockForUpdate()->get() as $item) {
                 $lineSubtotal = (int) $item->subtotal;
                 if ($lineSubtotal > $limit - $subtotal) {
@@ -1044,7 +1046,7 @@ class OrderController extends Controller
             if ($attempts->isEmpty()) {
                 abort_unless((int) $current->discount === 0, 409, 'Diskon lama memerlukan rekonsiliasi.');
                 $subtotal = 0;
-                $limit = intdiv(PHP_INT_MAX - 50, 10);
+                $limit = intdiv(PHP_INT_MAX - 50, 11);
                 foreach ($current->items()->lockForUpdate()->get() as $item) {
                     abort_if((int) $item->subtotal > $limit - $subtotal, 422, 'Nilai pesanan melampaui batas integer.');
                     $subtotal += (int) $item->subtotal;
@@ -1566,7 +1568,7 @@ SQL;
     {
         $discount = min($discount, $itemSubtotal);
         $serviceCharge = intdiv($itemSubtotal * 5 + 50, 100);
-        $tax = intdiv($itemSubtotal * 10 + 50, 100);
+        $tax = intdiv(($itemSubtotal + $serviceCharge) * 10 + 50, 100);
 
         return [
             'subtotal' => $itemSubtotal,
@@ -1575,7 +1577,7 @@ SQL;
             'service_rate' => 5,
             'tax' => $tax,
             'tax_rate' => 10,
-            'tax_basis' => 'subtotal',
+            'tax_basis' => 'subtotal_plus_service_charge',
             'total' => $itemSubtotal - $discount + $serviceCharge + $tax,
         ];
     }
