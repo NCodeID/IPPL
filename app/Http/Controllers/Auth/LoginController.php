@@ -12,7 +12,7 @@ use OpenApi\Attributes as OA;
 /*
 |
 | Nama Fitur : Login
-| Desc : melakukan validasi email dan password jika benar maka dapat token
+| Desc : melakukan validasi email dan password jika benar maka sesi (cookie) dibuat
 | Param:
 | @email: string
 | @password: string
@@ -24,7 +24,7 @@ class LoginController extends Controller
         path: '/api/login',
         operationId: 'authLogin',
         summary: 'Login',
-        description: 'Melakukan validasi email dan password. Jika benar, mengembalikan data user beserta token.',
+        description: 'Melakukan validasi email dan password. Jika benar, membuat sesi dan mengembalikan data user.',
         tags: ['Auth'],
         requestBody: new OA\RequestBody(
             required: true,
@@ -42,8 +42,8 @@ class LoginController extends Controller
                 description: 'Login berhasil',
                 content: new OA\JsonContent(
                     properties: [
-                        new OA\Property(property: 'user', ref: '#/components/schemas/User'),
-                        new OA\Property(property: 'token', type: 'string', example: '1|abc123def456'),
+                        new OA\Property(property: 'user', ref: '#/components/schemas/User', description: 'role berupa string nama role'),
+                        new OA\Property(property: 'role', ref: '#/components/schemas/Role'),
                     ],
                 ),
             ),
@@ -63,11 +63,13 @@ class LoginController extends Controller
             ]);
         }
 
-        $user = User::where('email', $request->email)->first();
+        $request->session()->regenerate();
+
+        $user = User::with('role')->where('email', $request->email)->first();
 
         return response()->json([
-            'user' => $user,
-            'token' => $user->createToken('auth_token')->plainTextToken,
+            'user' => [...$user->withoutRelations()->toArray(), 'role' => $user->role?->name],
+            'role' => $user->role,
         ]);
     }
 }

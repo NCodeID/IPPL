@@ -181,14 +181,30 @@ class DatabaseSeeder extends Seeder
 
     private function seedTablesAndPaymentMethods(): void
     {
+        $capacities = [
+            1 => 2,
+            2 => 4,
+            3 => 4,
+            4 => 2,
+            5 => 2,
+            6 => 8,
+        ];
+
         for ($i = 1; $i <= 6; $i++) {
-            TableModel::firstOrCreate(['number' => $i], ['number' => $i, 'is_active' => true]);
+            TableModel::firstOrCreate(
+                ['number' => $i],
+                ['number' => $i, 'capacity' => $capacities[$i], 'is_active' => true],
+            );
+        }
+
+        foreach ($capacities as $number => $capacity) {
+            TableModel::where('number', $number)->update(['capacity' => $capacity]);
         }
 
         $paymentMethods = [
-            ['name' => 'Cash - Rupiah', 'type' => 'cash', 'is_active' => true],
-            ['name' => 'QRIS - BCA', 'type' => 'qris', 'is_active' => true],
-            ['name' => 'Transfer - BCA', 'type' => 'transfer', 'is_active' => true],
+            ['name' => 'Rupiah', 'type' => 'cash', 'is_active' => true],
+            ['name' => 'QRIS', 'type' => 'qris', 'is_active' => true],
+            ['name' => 'Transfer', 'type' => 'transfer', 'is_active' => true],
             ['name' => 'Debit Card', 'type' => 'card', 'is_active' => true],
         ];
 
@@ -205,6 +221,7 @@ class DatabaseSeeder extends Seeder
             ['name' => 'Pembelian Bahan Baku', 'type' => 'out', 'is_active' => true],
             ['name' => 'Gaji', 'type' => 'out', 'is_active' => true],
             ['name' => 'Operasional', 'type' => 'out', 'is_active' => true],
+            ['name' => 'Biaya Midtrans', 'type' => 'out', 'is_active' => true],
         ];
 
         foreach ($categories as $cat) {

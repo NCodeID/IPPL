@@ -18,7 +18,7 @@
                     "Auth"
                 ],
                 "summary": "Login",
-                "description": "Melakukan validasi email dan password. Jika benar, mengembalikan data user beserta token.",
+                "description": "Melakukan validasi email dan password. Jika benar, membuat sesi dan mengembalikan data user.",
                 "operationId": "authLogin",
                 "requestBody": {
                     "required": true,
@@ -56,9 +56,8 @@
                                         "user": {
                                             "$ref": "#/components/schemas/User"
                                         },
-                                        "token": {
-                                            "type": "string",
-                                            "example": "1|abc123def456"
+                                        "role": {
+                                            "$ref": "#/components/schemas/Role"
                                         }
                                     },
                                     "type": "object"
@@ -114,7 +113,7 @@
                     "Auth"
                 ],
                 "summary": "Register user baru",
-                "description": "Membuat user baru. Membutuhkan permission manage_users. Jika role_id tidak dikirim, defaults ke role kasir.",
+                "description": "Membuat user baru. Hanya admin (role admin dengan permission manage_users), memakai sesi login. Jika role_id tidak dikirim, defaults ke role kasir.",
                 "operationId": "authRegister",
                 "requestBody": {
                     "required": true,
@@ -166,10 +165,6 @@
                                     "properties": {
                                         "user": {
                                             "$ref": "#/components/schemas/User"
-                                        },
-                                        "token": {
-                                            "type": "string",
-                                            "example": "2|xyz789uvw"
                                         }
                                     },
                                     "type": "object"
@@ -180,8 +175,1712 @@
                     "401": {
                         "description": "Tidak terautentikasi"
                     },
+                    "403": {
+                        "description": "Bukan admin"
+                    },
                     "422": {
                         "description": "Validasi gagal"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": []
+                    }
+                ]
+            }
+        },
+        "/api/categories": {
+            "get": {
+                "tags": [
+                    "Catalog"
+                ],
+                "summary": "Menampilkan kategori aktif",
+                "description": "Mengambil daftar kategori aktif untuk filter menu pada halaman pembuatan order.",
+                "operationId": "categoryIndex",
+                "responses": {
+                    "200": {
+                        "description": "Daftar kategori aktif",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "properties": {
+                                                    "id": {
+                                                        "type": "integer"
+                                                    },
+                                                    "name": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "type": "object"
+                                            }
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Tidak terautentikasi"
+                    },
+                    "403": {
+                        "description": "Tidak memiliki permission manage_orders atau akun tidak aktif"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": []
+                    }
+                ]
+            }
+        },
+        "/api/products": {
+            "get": {
+                "tags": [
+                    "Catalog"
+                ],
+                "summary": "Menampilkan daftar menu",
+                "description": "Mengambil daftar produk aktif beserta status kelayakan order berdasarkan ketersediaan bahan baku.",
+                "operationId": "productIndex",
+                "parameters": [
+                    {
+                        "name": "search",
+                        "in": "query",
+                        "description": "Pencarian berdasarkan nama atau deskripsi produk",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "category_id",
+                        "in": "query",
+                        "description": "Filter berdasarkan ID kategori",
+                        "required": false,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "description": "Nomor halaman",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "name": "per_page",
+                        "in": "query",
+                        "description": "Jumlah data per halaman (default: 15, max: 100)",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "maximum": 100,
+                            "minimum": 1
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Daftar produk",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "properties": {
+                                                    "id": {
+                                                        "type": "integer"
+                                                    },
+                                                    "name": {
+                                                        "type": "string"
+                                                    },
+                                                    "description": {
+                                                        "type": "string",
+                                                        "nullable": true
+                                                    },
+                                                    "price": {
+                                                        "type": "integer"
+                                                    },
+                                                    "image_url": {
+                                                        "type": "string",
+                                                        "nullable": true
+                                                    },
+                                                    "category": {
+                                                        "properties": {
+                                                            "id": {
+                                                                "type": "integer",
+                                                                "nullable": true
+                                                            },
+                                                            "name": {
+                                                                "type": "string",
+                                                                "nullable": true
+                                                            }
+                                                        },
+                                                        "type": "object"
+                                                    },
+                                                    "is_available": {
+                                                        "type": "boolean"
+                                                    },
+                                                    "is_orderable": {
+                                                        "type": "boolean"
+                                                    },
+                                                    "unavailable_reason": {
+                                                        "type": "string",
+                                                        "nullable": true,
+                                                        "enum": [
+                                                            "product_inactive",
+                                                            "category_inactive",
+                                                            "not_available",
+                                                            "recipe_missing",
+                                                            "recipe_invalid",
+                                                            "ingredient_inactive",
+                                                            "insufficient_stock"
+                                                        ]
+                                                    }
+                                                },
+                                                "type": "object"
+                                            }
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Tidak terautentikasi"
+                    },
+                    "403": {
+                        "description": "Tidak memiliki permission manage_orders atau akun tidak aktif"
+                    },
+                    "422": {
+                        "description": "Validasi gagal"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": []
+                    }
+                ]
+            }
+        },
+        "/api/kitchen/orders": {
+            "get": {
+                "tags": [
+                    "Kitchen"
+                ],
+                "summary": "Daftar antrean dapur",
+                "description": "Akun aktif dengan role dapur dan permission manage_orders. Pending dan cooking, termasuk dine_in dan takeaway, dari pesanan terlama. Jumlah mencakup seluruh antrean.",
+                "operationId": "kitchenOrderQueue",
+                "parameters": [
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "default": 1,
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "name": "per_page",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "default": 15,
+                            "maximum": 100,
+                            "minimum": 1
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Antrean dapur dengan pagination",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "counts": {
+                                            "properties": {
+                                                "total": {
+                                                    "type": "integer"
+                                                },
+                                                "by_status": {
+                                                    "properties": {
+                                                        "pending": {
+                                                            "type": "integer"
+                                                        },
+                                                        "cooking": {
+                                                            "type": "integer"
+                                                        }
+                                                    },
+                                                    "type": "object"
+                                                }
+                                            },
+                                            "type": "object"
+                                        },
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/KitchenOrderCard"
+                                            }
+                                        },
+                                        "links": {
+                                            "description": "first, last, prev, next",
+                                            "type": "object"
+                                        },
+                                        "meta": {
+                                            "description": "current_page, from, last_page, links, path, per_page, to, total",
+                                            "type": "object"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Belum terautentikasi"
+                    },
+                    "403": {
+                        "description": "Akun, role, atau permission tidak memenuhi syarat"
+                    },
+                    "422": {
+                        "description": "Pagination tidak valid"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": []
+                    }
+                ]
+            }
+        },
+        "/api/kitchen/orders/{order}/accept": {
+            "post": {
+                "tags": [
+                    "Kitchen"
+                ],
+                "summary": "Terima pesanan untuk dimasak",
+                "description": "Akun aktif dengan role dapur dan permission manage_orders. Tanpa body. Pending tanpa chef menjadi cooking dan mencatat chef pertama.",
+                "operationId": "kitchenAcceptOrder",
+                "parameters": [
+                    {
+                        "name": "order",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Pesanan cooking dengan chef pertama",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/KitchenTransition"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Belum terautentikasi"
+                    },
+                    "403": {
+                        "description": "Akun, role, atau permission tidak memenuhi syarat"
+                    },
+                    "404": {
+                        "description": "Pesanan tidak ditemukan"
+                    },
+                    "409": {
+                        "description": "Pesanan bukan pending atau chef sudah tercatat"
+                    },
+                    "422": {
+                        "description": "Tidak menerima payload"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": []
+                    }
+                ]
+            }
+        },
+        "/api/kitchen/orders/{order}/ready": {
+            "post": {
+                "tags": [
+                    "Kitchen"
+                ],
+                "summary": "Tandai seluruh pesanan siap",
+                "description": "Akun aktif dengan role dapur dan permission manage_orders. Tanpa body. Cooking menjadi ready. Chef pertama tetap tercatat, termasuk null untuk pesanan lama.",
+                "operationId": "kitchenReadyOrder",
+                "parameters": [
+                    {
+                        "name": "order",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Pesanan ready dengan chef yang sama",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/KitchenTransition"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Belum terautentikasi"
+                    },
+                    "403": {
+                        "description": "Akun, role, atau permission tidak memenuhi syarat"
+                    },
+                    "404": {
+                        "description": "Pesanan tidak ditemukan"
+                    },
+                    "409": {
+                        "description": "Pesanan bukan cooking"
+                    },
+                    "422": {
+                        "description": "Tidak menerima payload"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": []
+                    }
+                ]
+            }
+        },
+        "/api/orders/monitor": {
+            "get": {
+                "tags": [
+                    "Orders"
+                ],
+                "summary": "Monitoring daftar order aktif untuk kasir dan runner",
+                "description": "Menampilkan daftar order yang sedang berjalan dengan filter status dan pagination. Runner hanya melihat pending, cooking, dan ready. Kasir melihat pending, cooking, ready, dan served. Menyertakan total order aktif dan rincian per status.",
+                "operationId": "orderMonitor",
+                "parameters": [
+                    {
+                        "name": "status",
+                        "in": "query",
+                        "description": "Filter status order: all, pending, cooking, ready, served, completed, cancelled",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "all",
+                                "pending",
+                                "cooking",
+                                "ready",
+                                "served",
+                                "completed",
+                                "cancelled"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "description": "Nomor halaman",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "name": "per_page",
+                        "in": "query",
+                        "description": "Jumlah data per halaman (default: 15, max: 100)",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "maximum": 100,
+                            "minimum": 1
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Daftar order aktif dan statistik status",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "counts": {
+                                            "properties": {
+                                                "total": {
+                                                    "type": "integer",
+                                                    "example": 42
+                                                },
+                                                "by_status": {
+                                                    "type": "object",
+                                                    "additionalProperties": {
+                                                        "type": "integer"
+                                                    }
+                                                }
+                                            },
+                                            "type": "object"
+                                        },
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "properties": {
+                                                    "id": {
+                                                        "type": "integer",
+                                                        "example": 101
+                                                    },
+                                                    "order_number": {
+                                                        "type": "string",
+                                                        "example": "ORD-20261024-143000-A1B2"
+                                                    },
+                                                    "table_number": {
+                                                        "type": "integer",
+                                                        "example": 5,
+                                                        "nullable": true
+                                                    },
+                                                    "customer_name": {
+                                                        "type": "string",
+                                                        "example": "Budi"
+                                                    },
+                                                    "status": {
+                                                        "type": "string",
+                                                        "example": "cooking"
+                                                    },
+                                                    "items_count": {
+                                                        "type": "integer",
+                                                        "example": 3
+                                                    },
+                                                    "created_at": {
+                                                        "type": "string",
+                                                        "format": "date-time"
+                                                    }
+                                                },
+                                                "type": "object"
+                                            }
+                                        },
+                                        "links": {
+                                            "properties": {
+                                                "first": {
+                                                    "type": "string",
+                                                    "nullable": true
+                                                },
+                                                "last": {
+                                                    "type": "string",
+                                                    "nullable": true
+                                                },
+                                                "prev": {
+                                                    "type": "string",
+                                                    "nullable": true
+                                                },
+                                                "next": {
+                                                    "type": "string",
+                                                    "nullable": true
+                                                }
+                                            },
+                                            "type": "object"
+                                        },
+                                        "meta": {
+                                            "properties": {
+                                                "current_page": {
+                                                    "type": "integer"
+                                                },
+                                                "from": {
+                                                    "type": "integer",
+                                                    "nullable": true
+                                                },
+                                                "last_page": {
+                                                    "type": "integer"
+                                                },
+                                                "path": {
+                                                    "type": "string"
+                                                },
+                                                "per_page": {
+                                                    "type": "integer"
+                                                },
+                                                "to": {
+                                                    "type": "integer",
+                                                    "nullable": true
+                                                },
+                                                "total": {
+                                                    "type": "integer"
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Tidak terautentikasi"
+                    },
+                    "403": {
+                        "description": "Tidak memiliki hak akses"
+                    },
+                    "422": {
+                        "description": "Parameter query tidak valid"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": []
+                    }
+                ]
+            }
+        },
+        "/api/orders": {
+            "post": {
+                "tags": [
+                    "Orders"
+                ],
+                "summary": "Membuat order baru",
+                "description": "Membuat order beserta item-nya. Runner dan kasir dine_in wajib membawa hold_token miliknya yang valid; hold dikonsumsi atomik bersama order dan stok. Role lain yang berizin tetap dapat memesan meja tanpa hold, tetapi tidak dapat melewati hold aktif. Takeaway tidak memerlukan hold.",
+                "operationId": "orderStore",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "required": [
+                                    "order_type",
+                                    "customer_name",
+                                    "items"
+                                ],
+                                "properties": {
+                                    "order_type": {
+                                        "type": "string",
+                                        "enum": [
+                                            "dine_in",
+                                            "takeaway"
+                                        ]
+                                    },
+                                    "customer_name": {
+                                        "type": "string",
+                                        "example": "Budi"
+                                    },
+                                    "table_id": {
+                                        "description": "Wajib untuk dine_in dan tidak boleh diisi untuk takeaway",
+                                        "type": "integer",
+                                        "nullable": true
+                                    },
+                                    "note": {
+                                        "type": "string",
+                                        "example": "Tanpa pedas",
+                                        "nullable": true
+                                    },
+                                    "hold_token": {
+                                        "description": "Wajib untuk Runner dan kasir dine_in; diperoleh dari POST /api/tables/{table}/hold",
+                                        "type": "string",
+                                        "format": "password",
+                                        "nullable": true,
+                                        "maxLength": 64,
+                                        "minLength": 64
+                                    },
+                                    "items": {
+                                        "type": "array",
+                                        "items": {
+                                            "required": [
+                                                "product_id",
+                                                "quantity"
+                                            ],
+                                            "properties": {
+                                                "product_id": {
+                                                    "type": "integer"
+                                                },
+                                                "quantity": {
+                                                    "type": "integer",
+                                                    "minimum": 1
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "Order berhasil dibuat",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "properties": {
+                                                "id": {
+                                                    "type": "integer"
+                                                },
+                                                "order_number": {
+                                                    "type": "string"
+                                                },
+                                                "customer_name": {
+                                                    "type": "string"
+                                                },
+                                                "order_type": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "dine_in",
+                                                        "takeaway"
+                                                    ]
+                                                },
+                                                "status": {
+                                                    "type": "string",
+                                                    "example": "pending"
+                                                },
+                                                "note": {
+                                                    "type": "string",
+                                                    "nullable": true
+                                                },
+                                                "cancellation_reason": {
+                                                    "type": "string",
+                                                    "nullable": true
+                                                },
+                                                "table": {
+                                                    "properties": {
+                                                        "id": {
+                                                            "type": "integer"
+                                                        },
+                                                        "number": {
+                                                            "type": "integer"
+                                                        }
+                                                    },
+                                                    "type": "object",
+                                                    "nullable": true
+                                                },
+                                                "runner": {
+                                                    "properties": {
+                                                        "id": {
+                                                            "type": "integer"
+                                                        },
+                                                        "name": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "type": "object"
+                                                },
+                                                "chef": {
+                                                    "properties": {
+                                                        "id": {
+                                                            "type": "integer"
+                                                        },
+                                                        "name": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "type": "object",
+                                                    "nullable": true
+                                                },
+                                                "subtotal": {
+                                                    "type": "integer"
+                                                },
+                                                "discount": {
+                                                    "type": "integer"
+                                                },
+                                                "tax": {
+                                                    "type": "integer"
+                                                },
+                                                "total": {
+                                                    "type": "integer"
+                                                },
+                                                "items": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "properties": {
+                                                            "id": {
+                                                                "type": "integer"
+                                                            },
+                                                            "product": {
+                                                                "properties": {
+                                                                    "id": {
+                                                                        "type": "integer"
+                                                                    },
+                                                                    "name": {
+                                                                        "type": "string"
+                                                                    }
+                                                                },
+                                                                "type": "object"
+                                                            },
+                                                            "unit_price": {
+                                                                "type": "integer"
+                                                            },
+                                                            "quantity": {
+                                                                "type": "integer"
+                                                            },
+                                                            "subtotal": {
+                                                                "type": "integer"
+                                                            }
+                                                        },
+                                                        "type": "object"
+                                                    }
+                                                },
+                                                "created_at": {
+                                                    "type": "string",
+                                                    "format": "date-time"
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Tidak terautentikasi"
+                    },
+                    "403": {
+                        "description": "Tidak memiliki permission manage_orders atau akun tidak aktif"
+                    },
+                    "422": {
+                        "description": "Validasi gagal, meja tidak tersedia, produk tidak dapat dipesan, atau stok tidak mencukupi"
+                    },
+                    "409": {
+                        "description": "Runner atau kasir dine_in tidak memiliki hold/token yang cocok, atau meja memiliki hold aktif milik instance lain"
+                    },
+                    "503": {
+                        "description": "Penyimpanan hold tidak tersedia; order dine_in tidak dibuat"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": []
+                    }
+                ]
+            }
+        },
+        "/api/orders/{order}": {
+            "get": {
+                "tags": [
+                    "Orders"
+                ],
+                "summary": "Mengambil ringkasan bill pesanan",
+                "description": "Mengembalikan detail pesanan dan rincian bill untuk role kasir dan runner. Harga item menggunakan harga transaksi yang tersimpan. Biaya layanan 5% dan pajak 10% dihitung dari subtotal item; endpoint hanya membaca data.",
+                "operationId": "orderBillSummary",
+                "parameters": [
+                    {
+                        "name": "order",
+                        "in": "path",
+                        "description": "ID pesanan dari field id pada daftar Pantau Pesanan",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "example": 42
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Ringkasan bill pesanan",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "properties": {
+                                                "id": {
+                                                    "type": "integer",
+                                                    "example": 42
+                                                },
+                                                "customer_name": {
+                                                    "type": "string",
+                                                    "example": "Budi"
+                                                },
+                                                "order_number": {
+                                                    "type": "string",
+                                                    "example": "ORD-20261024-143000-A1B2"
+                                                },
+                                                "order_type": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "dine in",
+                                                        "takeaway"
+                                                    ]
+                                                },
+                                                "total_menu": {
+                                                    "type": "integer",
+                                                    "example": 2
+                                                },
+                                                "total_item": {
+                                                    "type": "integer",
+                                                    "example": 3
+                                                },
+                                                "note": {
+                                                    "type": "string",
+                                                    "example": "Tidak ada"
+                                                },
+                                                "items": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "properties": {
+                                                            "menu_name": {
+                                                                "type": "string",
+                                                                "nullable": true
+                                                            },
+                                                            "unit_price": {
+                                                                "type": "integer",
+                                                                "example": 25000
+                                                            },
+                                                            "quantity": {
+                                                                "type": "integer",
+                                                                "example": 2
+                                                            },
+                                                            "subtotal": {
+                                                                "type": "integer",
+                                                                "example": 50000
+                                                            }
+                                                        },
+                                                        "type": "object"
+                                                    }
+                                                },
+                                                "bill": {
+                                                    "properties": {
+                                                        "subtotal": {
+                                                            "type": "integer",
+                                                            "example": 50000
+                                                        },
+                                                        "discount": {
+                                                            "type": "integer",
+                                                            "example": 0
+                                                        },
+                                                        "service_charge": {
+                                                            "type": "integer",
+                                                            "example": 2500
+                                                        },
+                                                        "service_rate": {
+                                                            "type": "integer",
+                                                            "example": 5
+                                                        },
+                                                        "tax": {
+                                                            "type": "integer",
+                                                            "example": 5000
+                                                        },
+                                                        "tax_rate": {
+                                                            "type": "integer",
+                                                            "example": 10
+                                                        },
+                                                        "tax_basis": {
+                                                            "type": "string",
+                                                            "enum": [
+                                                                "subtotal"
+                                                            ]
+                                                        },
+                                                        "total": {
+                                                            "type": "integer",
+                                                            "example": 57500
+                                                        }
+                                                    },
+                                                    "type": "object"
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Tidak terautentikasi"
+                    },
+                    "403": {
+                        "description": "Akun tidak aktif, tidak memiliki permission, atau role bukan kasir/runner"
+                    },
+                    "404": {
+                        "description": "Pesanan tidak ditemukan"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": []
+                    }
+                ]
+            }
+        },
+        "/api/cashier/checkout": {
+            "get": {
+                "tags": [
+                    "Orders"
+                ],
+                "summary": "Dashboard order belum dibayar dan antrean checkout served",
+                "description": "Read-only untuk kasir/admin aktif dengan manage_orders DAN manage_payments. Unpaid berarti tanpa payment success; pending tetap unpaid dan memblokir kesiapan inisiasi. Semua nominal adalah preview IDR, bukan quote beku atau otorisasi pembayaran. Summary independen dari view/pagination. Tidak membuat intent, menyimpan biaya atau menyelesaikan order.",
+                "operationId": "cashierCheckout",
+                "parameters": [
+                    {
+                        "name": "view",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "default": "served",
+                            "enum": [
+                                "all_unpaid",
+                                "served"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "name": "per_page",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "default": 15,
+                            "maximum": 100,
+                            "minimum": 1
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Preview checkout dengan urutan created_at DESC, id DESC",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "view": {
+                                            "type": "string"
+                                        },
+                                        "pricing": {
+                                            "properties": {
+                                                "currency": {
+                                                    "type": "string",
+                                                    "example": "IDR"
+                                                },
+                                                "kind": {
+                                                    "type": "string",
+                                                    "example": "preview"
+                                                }
+                                            },
+                                            "type": "object"
+                                        },
+                                        "summary": {
+                                            "description": "all_unpaid, served, ready_to_initiate: masing-masing count dan preview_total. Ready adalah served tanpa pending attempt.",
+                                            "type": "object"
+                                        },
+                                        "anomalies": {
+                                            "properties": {
+                                                "completed_without_success_count": {
+                                                    "type": "integer"
+                                                }
+                                            },
+                                            "type": "object"
+                                        },
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "properties": {
+                                                    "id": {
+                                                        "type": "integer"
+                                                    },
+                                                    "order_number": {
+                                                        "type": "string"
+                                                    },
+                                                    "customer_name": {
+                                                        "type": "string"
+                                                    },
+                                                    "order_type": {
+                                                        "type": "string",
+                                                        "enum": [
+                                                            "dine_in",
+                                                            "takeaway"
+                                                        ]
+                                                    },
+                                                    "status": {
+                                                        "type": "string"
+                                                    },
+                                                    "table": {
+                                                        "description": "id dan number bila terkait meja",
+                                                        "type": "object",
+                                                        "nullable": true
+                                                    },
+                                                    "created_at": {
+                                                        "type": "string",
+                                                        "format": "date-time"
+                                                    },
+                                                    "bill_preview": {
+                                                        "description": "Rincian bill sama dengan detail order; subtotal dari item historis, service/tax independen, bukan orders.total provisional.",
+                                                        "type": "object"
+                                                    },
+                                                    "payment_in_progress": {
+                                                        "type": "boolean"
+                                                    },
+                                                    "can_initiate_payment": {
+                                                        "description": "Kesiapan menurut status/attempt saat dibaca, bukan jaminan transaksi atau endpoint pembayaran yang sudah tersedia.",
+                                                        "type": "boolean"
+                                                    }
+                                                },
+                                                "type": "object"
+                                            }
+                                        },
+                                        "links": {
+                                            "type": "object"
+                                        },
+                                        "meta": {
+                                            "type": "object"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthenticated"
+                    },
+                    "403": {
+                        "description": "Inactive, wrong role, or missing either permission"
+                    },
+                    "422": {
+                        "description": "Invalid view or pagination"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": []
+                    }
+                ]
+            }
+        },
+        "/api/orders/{order}/serve": {
+            "post": {
+                "tags": [
+                    "Orders"
+                ],
+                "summary": "Runner menandai pesanan ready sebagai served",
+                "description": "Memerlukan akun aktif, role runner dan permission manage_orders. Runner tidak harus pembuat pesanan. Berlaku untuk dine_in dan takeaway; hanya ready ke served, tanpa request body. Permintaan berulang atau status lain ditolak 409.",
+                "operationId": "orderServe",
+                "parameters": [
+                    {
+                        "name": "order",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Pesanan berhasil disajikan",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "properties": {
+                                                "id": {
+                                                    "type": "integer"
+                                                },
+                                                "status": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "served"
+                                                    ]
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Tidak terautentikasi"
+                    },
+                    "403": {
+                        "description": "Akun tidak aktif, bukan runner, atau tidak memiliki manage_orders"
+                    },
+                    "404": {
+                        "description": "Pesanan tidak ditemukan"
+                    },
+                    "409": {
+                        "description": "Status pesanan bukan ready, termasuk sudah served"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": []
+                    }
+                ]
+            }
+        },
+        "/api/orders/{order}/payments": {
+            "post": {
+                "tags": [
+                    "Orders"
+                ],
+                "summary": "Pembayaran penuh CASH atau QRIS-only Snap Sandbox",
+                "description": "Kasir/admin aktif dengan manage_orders DAN manage_payments. CASH: method=cash dan tendered_amount JSON integer, success/gross/completed atomik. QRIS: hanya method=qris, intent pending dan quote dibekukan sebelum HTTP; success hanya dari verifikasi provider. Replay CASH tetap; QRIS token hanya untuk aktor awal. Riwayat ambigu memblokir CASH. Tanpa split bill atau fee provider asumsi.",
+                "operationId": "orderCashPayment",
+                "parameters": [
+                    {
+                        "name": "order",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "description": "CASH wajib tendered_amount; QRIS melarang tendered_amount dan seluruh kolom tambahan.",
+                                "required": [
+                                    "method"
+                                ],
+                                "properties": {
+                                    "method": {
+                                        "type": "string",
+                                        "enum": [
+                                            "cash",
+                                            "qris"
+                                        ]
+                                    },
+                                    "tendered_amount": {
+                                        "description": "JSON integer; bukan string numerik, boolean atau pecahan",
+                                        "type": "integer",
+                                        "example": 200000,
+                                        "maximum": 9223372036854775807,
+                                        "minimum": 0
+                                    }
+                                },
+                                "type": "object",
+                                "additionalProperties": false
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "CASH: success/pemasukan/completed atomik. QRIS: pending dengan quote beku dan checkout token/redirect Sandbox, belum pelunasan. Respons memakai data.payment/order; QRIS menyertakan quote, fee UNKNOWN/null dan reconciliation_required"
+                    },
+                    "200": {
+                        "description": "Replay setara; fakta hasil asli, tanpa penulisan keuangan baru"
+                    },
+                    "202": {
+                        "description": "QRIS pending tanpa token yang terbukti; rekonsiliasi diperlukan, jangan buat charge pengganti"
+                    },
+                    "401": {
+                        "description": "Unauthenticated"
+                    },
+                    "403": {
+                        "description": "Inactive, wrong role or missing either permission"
+                    },
+                    "404": {
+                        "description": "Order not found"
+                    },
+                    "409": {
+                        "description": "Ineligible/ambiguous/conflicting financial state or unavailable CASH/sales configuration"
+                    },
+                    "422": {
+                        "description": "Invalid input/extra fields/insufficient tender or unsupported integer amount"
+                    },
+                    "503": {
+                        "description": "Konfigurasi Sandbox/provider/pencatatan belum tersedia; pending yang sudah dibuat tidak dibatalkan"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": []
+                    }
+                ]
+            }
+        },
+        "/api/orders/{order}/payments/{payment}": {
+            "get": {
+                "tags": [
+                    "Orders"
+                ],
+                "summary": "Status QRIS lokal tanpa HTTP provider atau token checkout",
+                "operationId": "qrisPaymentStatus",
+                "parameters": [
+                    {
+                        "name": "order",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "payment",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "data.payment/order/quote; fee UNKNOWN/null, reconciliation_required; kasir/admin aktif dengan kedua permission"
+                    },
+                    "401": {
+                        "description": "Guest"
+                    },
+                    "403": {
+                        "description": "Akses ditolak"
+                    },
+                    "404": {
+                        "description": "Order/payment tidak cocok"
+                    },
+                    "409": {
+                        "description": "Provenance tidak valid"
+                    },
+                    "503": {
+                        "description": "Konfigurasi tidak tersedia"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": []
+                    }
+                ]
+            }
+        },
+        "/api/orders/{order}/payments/{payment}/reconcile": {
+            "post": {
+                "tags": [
+                    "Orders"
+                ],
+                "summary": "Rekonsiliasi request-driven melalui Status Sandbox, tanpa membuat token/charge",
+                "operationId": "qrisPaymentReconcile",
+                "parameters": [
+                    {
+                        "name": "order",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "payment",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Status terverifikasi; success/gross/completed atomik atau no-op"
+                    },
+                    "202": {
+                        "description": "Status belum terbukti, termasuk Snap 404"
+                    },
+                    "401": {
+                        "description": "Guest"
+                    },
+                    "403": {
+                        "description": "Akses ditolak"
+                    },
+                    "404": {
+                        "description": "Order/payment tidak cocok"
+                    },
+                    "409": {
+                        "description": "Konflik finansial/provenance"
+                    },
+                    "422": {
+                        "description": "Rekonsiliasi tidak menerima input pembayaran"
+                    },
+                    "503": {
+                        "description": "Provider/pencatatan belum tersedia"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": []
+                    }
+                ]
+            }
+        },
+        "/api/payments/midtrans/notifications": {
+            "post": {
+                "tags": [
+                    "Orders"
+                ],
+                "summary": "Webhook publik: signature SHA512 dan verifikasi Status Sandbox independen",
+                "operationId": "qrisMidtransNotification",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "required": [
+                                    "order_id",
+                                    "status_code",
+                                    "gross_amount",
+                                    "signature_key"
+                                ],
+                                "properties": {
+                                    "order_id": {
+                                        "type": "string"
+                                    },
+                                    "status_code": {
+                                        "type": "string"
+                                    },
+                                    "gross_amount": {
+                                        "type": "string"
+                                    },
+                                    "signature_key": {
+                                        "type": "string"
+                                    }
+                                },
+                                "type": "object",
+                                "additionalProperties": true
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Status tersimpan atau duplikat terverifikasi"
+                    },
+                    "202": {
+                        "description": "State ambigu tetap aman; tinjau manual"
+                    },
+                    "400": {
+                        "description": "Payload tidak valid"
+                    },
+                    "403": {
+                        "description": "Signature tidak valid"
+                    },
+                    "404": {
+                        "description": "Reference tidak ditemukan"
+                    },
+                    "409": {
+                        "description": "Konflik integritas"
+                    },
+                    "503": {
+                        "description": "Verifikasi/pencatatan gagal; retry diperlukan"
+                    }
+                },
+                "security": []
+            }
+        },
+        "/api/payments/history": {
+            "get": {
+                "tags": [
+                    "Orders"
+                ],
+                "summary": "Histori seluruh attempt pembayaran, tanpa token atau HTTP provider",
+                "description": "Kasir/admin/akuntan aktif dengan manage_orders DAN manage_payments. Filter tanggal berdasarkan created_at dalam timezone aplikasi; tanggal akhir inklusif. Legacy method hanya dibaca, bukan diaktifkan. data/links/meta dengan integrity CONSISTENT/CONFLICT/NOT_SETTLED.",
+                "operationId": "paymentAttemptHistory",
+                "parameters": [
+                    {
+                        "name": "status",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "pending",
+                                "success",
+                                "failed",
+                                "expired"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "method",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "cash",
+                                "qris",
+                                "transfer",
+                                "card"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "order_id",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "name": "date_from",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "format": "date"
+                        }
+                    },
+                    {
+                        "name": "date_to",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "format": "date"
+                        }
+                    },
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "name": "per_page",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "default": 15,
+                            "maximum": 100,
+                            "minimum": 1
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Attempt tersimpan dan label relasional saat ini, pagination deterministik"
+                    },
+                    "401": {
+                        "description": "Guest"
+                    },
+                    "403": {
+                        "description": "Role/akun/permission ditolak"
+                    },
+                    "409": {
+                        "description": "Nilai melampaui integer yang didukung"
+                    },
+                    "422": {
+                        "description": "Filter tidak valid"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": []
+                    }
+                ]
+            }
+        },
+        "/api/payments/{payment}/receipt": {
+            "get": {
+                "tags": [
+                    "Orders"
+                ],
+                "summary": "Receipt relasional dari success/order/item/gross ledger yang konsisten",
+                "description": "Kasir/admin/akuntan aktif dengan manage_orders DAN manage_payments. Monetary dari nilai historis tersimpan, bukan preview/menu saat ini; label tidak immutable. Tidak memverifikasi ulang provider, tidak membekukan/memperbaiki data. Fee QRIS UNKNOWN meskipun ada link/description yang belum terbukti final.",
+                "operationId": "paymentRelationalReceipt",
+                "parameters": [
+                    {
+                        "name": "payment",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "data.order/items/totals/payment/labels/verification_basis/fee; CASH menyertakan tender/change"
+                    },
+                    "401": {
+                        "description": "Guest"
+                    },
+                    "403": {
+                        "description": "Akses ditolak"
+                    },
+                    "404": {
+                        "description": "Payment tidak ditemukan"
+                    },
+                    "409": {
+                        "description": "Belum success, fakta tidak konsisten atau nilai tidak dapat direpresentasikan"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": []
+                    }
+                ]
+            }
+        },
+        "/api/finance/transactions": {
+            "get": {
+                "tags": [
+                    "Orders"
+                ],
+                "summary": "Ledger relasional termasuk kategori nonaktif dan kedua link pembayaran",
+                "description": "Role kasir/admin/akuntan aktif; manage_orders DAN manage_payments DAN manage_cash_transactions terpisah. Filter tanggal memakai transacted_at/timezone aplikasi, tanggal akhir inklusif. data/links/meta; link_consistent adalah struktur/pencatatan, bukan bukti fee final. Tidak menampilkan description/provider secrets.",
+                "operationId": "financialLedgerHistory",
+                "parameters": [
+                    {
+                        "name": "category_id",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "name": "direction",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "in",
+                                "out"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "payment_id",
+                        "in": "query",
+                        "description": "Mencocokkan payment_id ATAU fee_payment_id",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "name": "date_from",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "format": "date"
+                        }
+                    },
+                    {
+                        "name": "date_to",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "format": "date"
+                        }
+                    },
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "name": "per_page",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "default": 15,
+                            "maximum": 100,
+                            "minimum": 1
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Gross payment, fee tercatat, OTHER atau CONFLICT; kategori/aktor historis nullable"
+                    },
+                    "401": {
+                        "description": "Guest"
+                    },
+                    "403": {
+                        "description": "Akses ditolak"
+                    },
+                    "409": {
+                        "description": "Nilai melampaui integer yang didukung"
+                    },
+                    "422": {
+                        "description": "Filter tidak valid"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": []
+                    }
+                ]
+            }
+        },
+        "/api/finance/summary": {
+            "get": {
+                "tags": [
+                    "Orders"
+                ],
+                "summary": "Gross CASH/QRIS, ledger kategori, net tercatat/provisional dan anomali",
+                "description": "Role kasir/admin/akuntan aktif dengan ketiga permission terpisah: manage_orders, manage_payments, manage_cash_transactions. Sales berdasarkan paid_at (anomali tanpa paid_at memakai created_at); ledger memakai transacted_at. Bukan saldo bank/payout. Fee final tanpa bukti tetap UNKNOWN, final_fee_adjusted null bila provisional. Tanggal dalam timezone aplikasi.",
+                "operationId": "financialRecordedSummary",
+                "parameters": [
+                    {
+                        "name": "date_from",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "date"
+                        }
+                    },
+                    {
+                        "name": "date_to",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "date"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "data.recorded_success/accepted_sales/ledger/categories/provider_fees/net/anomalies/date_basis"
+                    },
+                    "401": {
+                        "description": "Guest"
+                    },
+                    "403": {
+                        "description": "Akses ditolak"
+                    },
+                    "409": {
+                        "description": "Agregat di luar rentang integer"
+                    },
+                    "422": {
+                        "description": "Tanggal wajib/invalid/terbalik"
                     }
                 },
                 "security": [
@@ -569,7 +2268,7 @@
                     "Tables"
                 ],
                 "summary": "Menampilkan daftar meja",
-                "description": "Mengambil daftar meja aktif beserta order aktif-nya. Mendukung pencarian nomor, filter status, dan pagination.",
+                "description": "Mengambil daftar meja aktif beserta order aktif-nya. Hold yang belum kedaluwarsa ikut menentukan okupansi, filter, dan total pagination. Token dan pemilik hold tidak ditampilkan.",
                 "operationId": "tableIndex",
                 "parameters": [
                     {
@@ -605,7 +2304,7 @@
                     {
                         "name": "status",
                         "in": "query",
-                        "description": "Filter status meja",
+                        "description": "processing: order pending/cooking/ready; occupied: order aktif atau hold valid; available: tanpa order aktif dan tanpa hold valid",
                         "required": false,
                         "schema": {
                             "type": "string",
@@ -644,6 +2343,59 @@
                     },
                     "422": {
                         "description": "Validasi gagal"
+                    },
+                    "503": {
+                        "description": "Penyimpanan hold tidak tersedia"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": []
+                    }
+                ]
+            }
+        },
+        "/api/tables/{table}": {
+            "get": {
+                "tags": [
+                    "Tables"
+                ],
+                "summary": "Menampilkan detail meja",
+                "description": "Mengambil detail satu meja aktif beserta order aktif-nya. Meja dengan hold saja memiliki status/display_status occupied, order/customer_name null, dan active_orders_count 0.",
+                "operationId": "tableShow",
+                "parameters": [
+                    {
+                        "name": "table",
+                        "in": "path",
+                        "description": "ID meja",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Detail meja",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Table"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Tidak terautentikasi"
+                    },
+                    "403": {
+                        "description": "Tidak memiliki permission view_tables"
+                    },
+                    "404": {
+                        "description": "Meja tidak ditemukan atau tidak aktif"
+                    },
+                    "503": {
+                        "description": "Penyimpanan hold tidak tersedia"
                     }
                 },
                 "security": [
@@ -659,7 +2411,7 @@
                     "Tables"
                 ],
                 "summary": "Ringkasan status meja",
-                "description": "Mengambil ringkasan jumlah total meja, meja terisi, meja tersedia, dan isu integritas data.",
+                "description": "Menghitung meja aktif. Meja terisi memiliki order aktif atau hold valid dan dihitung satu kali. Hold tidak menambah jumlah order atau isu integritas order.",
                 "operationId": "tableSummary",
                 "responses": {
                     "200": {
@@ -695,6 +2447,229 @@
                     },
                     "403": {
                         "description": "Tidak memiliki permission view_tables"
+                    },
+                    "503": {
+                        "description": "Penyimpanan hold tidak tersedia"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": []
+                    }
+                ]
+            }
+        },
+        "/api/tables/{table}/hold": {
+            "post": {
+                "tags": [
+                    "Tables"
+                ],
+                "summary": "Runner dan kasir mengambil hold meja dine-in",
+                "description": "Memerlukan akun aktif, role runner atau kasir, view_tables dan manage_orders. Tidak menyimpan draft. Hold berlaku 10 menit; frontend memperbarui setiap 2 menit. POST ulang pada hold yang masih valid ditolak, termasuk untuk pemilik yang sama.",
+                "operationId": "tableHoldAcquire",
+                "parameters": [
+                    {
+                        "name": "table",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Hold dibuat; token hanya dikembalikan kepada pemilik",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "properties": {
+                                                "hold_token": {
+                                                    "type": "string",
+                                                    "maxLength": 64,
+                                                    "minLength": 64
+                                                },
+                                                "expires_at": {
+                                                    "type": "string",
+                                                    "format": "date-time"
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Tidak terautentikasi"
+                    },
+                    "403": {
+                        "description": "Role, status akun, atau permission tidak sesuai"
+                    },
+                    "404": {
+                        "description": "Meja tidak ditemukan"
+                    },
+                    "409": {
+                        "description": "Meja tidak aktif, memiliki order aktif, atau sedang di-hold"
+                    },
+                    "503": {
+                        "description": "Penyimpanan hold tidak tersedia; operasi ditolak"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": []
+                    }
+                ]
+            },
+            "delete": {
+                "tags": [
+                    "Tables"
+                ],
+                "summary": "Pemilik melepas hold saat batal atau pindah meja",
+                "description": "Role/permission sama dengan acquire. Memerlukan token instance yang cocok dan hold yang masih valid. Tidak menghapus order atau membebaskan okupansi dari order aktif.",
+                "operationId": "tableHoldRelease",
+                "parameters": [
+                    {
+                        "name": "table",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "required": [
+                                    "hold_token"
+                                ],
+                                "properties": {
+                                    "hold_token": {
+                                        "type": "string",
+                                        "format": "password",
+                                        "maxLength": 64,
+                                        "minLength": 64
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "204": {
+                        "description": "Hold dilepas, tanpa response body"
+                    },
+                    "401": {
+                        "description": "Tidak terautentikasi"
+                    },
+                    "403": {
+                        "description": "Role, status akun, atau permission tidak sesuai"
+                    },
+                    "404": {
+                        "description": "Meja tidak ditemukan"
+                    },
+                    "409": {
+                        "description": "Token/pemilik tidak cocok atau hold hilang/kedaluwarsa"
+                    },
+                    "422": {
+                        "description": "hold_token wajib berupa string 64 karakter"
+                    },
+                    "503": {
+                        "description": "Penyimpanan hold tidak tersedia; operasi ditolak"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": []
+                    }
+                ]
+            },
+            "patch": {
+                "tags": [
+                    "Tables"
+                ],
+                "summary": "Pemilik memperpanjang hold meja",
+                "description": "Role/permission sama dengan acquire. Hanya pemilik dan token instance yang cocok dapat memperpanjang hold yang belum kedaluwarsa menjadi 10 menit dari waktu server.",
+                "operationId": "tableHoldRenew",
+                "parameters": [
+                    {
+                        "name": "table",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "required": [
+                                    "hold_token"
+                                ],
+                                "properties": {
+                                    "hold_token": {
+                                        "type": "string",
+                                        "format": "password",
+                                        "maxLength": 64,
+                                        "minLength": 64
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Hold diperpanjang",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "properties": {
+                                                "expires_at": {
+                                                    "type": "string",
+                                                    "format": "date-time"
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Tidak terautentikasi"
+                    },
+                    "403": {
+                        "description": "Role, status akun, atau permission tidak sesuai"
+                    },
+                    "404": {
+                        "description": "Meja tidak ditemukan"
+                    },
+                    "409": {
+                        "description": "Token/pemilik tidak cocok, hold hilang/kedaluwarsa, atau meja tidak tersedia"
+                    },
+                    "422": {
+                        "description": "hold_token wajib berupa string 64 karakter"
+                    },
+                    "503": {
+                        "description": "Penyimpanan hold tidak tersedia; operasi ditolak"
                     }
                 },
                 "security": [
@@ -707,6 +2682,123 @@
     },
     "components": {
         "schemas": {
+            "KitchenOrderCard": {
+                "required": [
+                    "id",
+                    "order_number",
+                    "customer_name",
+                    "order_type",
+                    "status",
+                    "created_at",
+                    "note",
+                    "chef_id",
+                    "table",
+                    "items"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "order_number": {
+                        "type": "string"
+                    },
+                    "customer_name": {
+                        "type": "string"
+                    },
+                    "order_type": {
+                        "type": "string",
+                        "enum": [
+                            "dine_in",
+                            "takeaway"
+                        ]
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": [
+                            "pending",
+                            "cooking"
+                        ]
+                    },
+                    "created_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                    },
+                    "note": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "chef_id": {
+                        "type": "integer",
+                        "nullable": true
+                    },
+                    "table": {
+                        "properties": {
+                            "id": {
+                                "type": "integer"
+                            },
+                            "number": {
+                                "type": "integer"
+                            }
+                        },
+                        "type": "object",
+                        "nullable": true
+                    },
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "properties": {
+                                "product": {
+                                    "properties": {
+                                        "id": {
+                                            "type": "integer"
+                                        },
+                                        "name": {
+                                            "type": "string",
+                                            "nullable": true
+                                        }
+                                    },
+                                    "type": "object"
+                                },
+                                "quantity": {
+                                    "type": "integer"
+                                }
+                            },
+                            "type": "object"
+                        }
+                    }
+                },
+                "type": "object"
+            },
+            "KitchenTransition": {
+                "properties": {
+                    "data": {
+                        "required": [
+                            "id",
+                            "status",
+                            "chef_id"
+                        ],
+                        "properties": {
+                            "id": {
+                                "type": "integer"
+                            },
+                            "status": {
+                                "type": "string",
+                                "enum": [
+                                    "cooking",
+                                    "ready"
+                                ]
+                            },
+                            "chef_id": {
+                                "type": "integer",
+                                "nullable": true
+                            }
+                        },
+                        "type": "object"
+                    }
+                },
+                "type": "object"
+            },
             "Permission": {
                 "properties": {
                     "id": {
@@ -768,6 +2860,11 @@
                     "number": {
                         "type": "integer"
                     },
+                    "capacity": {
+                        "type": "integer",
+                        "example": 4,
+                        "minimum": 1
+                    },
                     "status": {
                         "type": "string",
                         "enum": [
@@ -776,18 +2873,47 @@
                             "available"
                         ]
                     },
-                    "is_active": {
+                    "display_status": {
+                        "type": "string",
+                        "enum": [
+                            "available",
+                            "occupied"
+                        ]
+                    },
+                    "customer_name": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "order": {
+                        "properties": {
+                            "id": {
+                                "type": "integer"
+                            },
+                            "order_number": {
+                                "type": "string"
+                            },
+                            "customer_name": {
+                                "type": "string"
+                            },
+                            "order_type": {
+                                "type": "string"
+                            },
+                            "order_status": {
+                                "type": "string"
+                            },
+                            "note": {
+                                "type": "string",
+                                "nullable": true
+                            }
+                        },
+                        "type": "object",
+                        "nullable": true
+                    },
+                    "active_orders_count": {
+                        "type": "integer"
+                    },
+                    "has_data_integrity_issue": {
                         "type": "boolean"
-                    },
-                    "created_at": {
-                        "type": "string",
-                        "format": "date-time",
-                        "nullable": true
-                    },
-                    "updated_at": {
-                        "type": "string",
-                        "format": "date-time",
-                        "nullable": true
                     }
                 },
                 "type": "object"
@@ -841,10 +2967,10 @@
         },
         "securitySchemes": {
             "sanctum": {
-                "type": "http",
-                "description": "Enter token in format (Bearer <token>)",
-                "bearerFormat": "JWT",
-                "scheme": "bearer"
+                "type": "apiKey",
+                "description": "Session cookie. Run POST /api/login in this page first; the browser then sends the cookie automatically.",
+                "name": "laravel_session",
+                "in": "cookie"
             }
         }
     },
@@ -852,6 +2978,18 @@
         {
             "name": "Auth",
             "description": "Auth"
+        },
+        {
+            "name": "Catalog",
+            "description": "Catalog"
+        },
+        {
+            "name": "Kitchen",
+            "description": "Kitchen"
+        },
+        {
+            "name": "Orders",
+            "description": "Orders"
         },
         {
             "name": "Permissions",
