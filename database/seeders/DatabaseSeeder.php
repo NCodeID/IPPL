@@ -2,11 +2,9 @@
 
 namespace Database\Seeders;
 
-use App\Http\Controllers\Orders\OrderController;
 use App\Models\CashCategory;
 use App\Models\Category;
 use App\Models\Ingredient;
-use App\Models\Order;
 use App\Models\PaymentMethod;
 use App\Models\Product;
 use App\Models\ProductRecipe;
@@ -15,17 +13,22 @@ use App\Models\Table as TableModel;
 use App\Models\Unit;
 use App\Models\User;
 use Illuminate\Database\Seeder;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use RuntimeException;
 
 class DatabaseSeeder extends Seeder
 {
+    /**
+     * Fixed role ids referenced by the demo users.
+     *
+     * @var array<int, string>
+     */
+    private const ROLES = [1 => 'admin', 2 => 'akuntan', 3 => 'kasir', 4 => 'dapur', 5 => 'runner', 6 => 'gudang'];
+
     public function run(): void
     {
-        $uat = $this->paymentUatEnabled();
-        DB::transaction(function () use ($uat): void {
+        DB::transaction(function (): void {
             $this->seedRolesAndUsers();
             $this->call(PermissionSeeder::class);
             $this->seedCategoriesAndProducts();
@@ -33,76 +36,22 @@ class DatabaseSeeder extends Seeder
             $this->seedProductRecipes();
             $this->seedTablesAndPaymentMethods();
             $this->seedCashCategories();
-            if ($uat) {
-                $this->seedPaymentUatOrders();
-            }
-        });
-    }
-
-    private function paymentUatEnabled(): bool
-    {
-        if (! app()->environment('local')) {
-            return false;
-        }
-        $db = DB::connection();
-        if (app()->configurationIsCached() || config('database.default') !== 'mysql'
-            || $db->getConfig('host') !== '127.0.0.1' || (int) $db->getConfig('port') !== 3306
-            || $db->getDatabaseName() !== 'point_of_sales' || $db->getConfig('url') || $db->getConfig('unix_socket')) {
-            throw new RuntimeException('Local seeding requires the verified development database.');
-        }
-        $identity = $db->selectOne('SELECT @@server_uuid uuid, @@hostname hostname, @@basedir basedir, @@port port');
-        if ($identity->uuid !== 'd78ea7f2-8e89-11f1-bc0d-f02f744bbc0f' || strtolower($identity->hostname) !== 'nayyy'
-            || ! str_contains(strtolower($identity->basedir), 'laragon') || (int) $identity->port !== 3306) {
-            throw new RuntimeException('Local seeding server identity mismatch.');
-        }
-
-        return true;
-    }
-
-    private function seedPaymentUatOrders(): void
-    {
-        DB::transaction(function (): void {
-            $actor = User::where('email', 'kasir@pos.com')->lockForUpdate()->firstOrFail();
-            abort_unless($actor->is_active && $actor->hasRole('kasir') && $actor->hasPermissionTo('manage_orders') && $actor->hasPermissionTo('manage_payments'), 403);
-            $product = Product::where('name', 'Nasi Uduk')->firstOrFail();
-            foreach (['CASH', 'QRIS'] as $kind) {
-                $prefix = 'POS-UAT-003-'.$kind.'-';
-                $orders = Order::where('note', 'POS-UAT-003 '.$kind)->orderBy('id')->lockForUpdate()->get();
-                $available = false;
-                $next = 1;
-                foreach ($orders as $order) {
-                    abort_unless(preg_match('/\A'.preg_quote($prefix, '/').'([0-9]+)\z/', $order->order_number, $match), 409, 'Fixture identity is inconsistent.');
-                    $next = max($next, (int) $match[1] + 1);
-                    $payments = $order->payments()->orderBy('id')->lockForUpdate()->get();
-                    abort_if($payments->contains('status', 'pending'), 409, 'Pending fixture requires reconciliation, not replacement.');
-                    if ($payments->isEmpty() && $order->status === Order::STATUS_SERVED && $order->completed_at === null
-                        && $order->order_type === 'takeaway' && $order->customer_name === 'POS UAT '.$kind) {
-                        abort_unless($order->items()->exists() && (int) $order->items()->sum('subtotal') === $order->subtotal, 409, 'Fixture items are inconsistent.');
-                        $available = true;
-                    }
-                }
-                if ($available) {
-                    continue;
-                }
-                $request = Request::create('/api/orders', 'POST', [
-                    'order_type' => 'takeaway', 'customer_name' => 'POS UAT '.$kind, 'note' => 'POS-UAT-003 '.$kind,
-                    'items' => [['product_id' => $product->id, 'quantity' => 1]],
-                ]);
-                $request->setUserResolver(fn (): User => $actor);
-                $response = app(OrderController::class)->store($request);
-                // Local UAT bypass only: Kitchen transitions remain unimplemented.
-                Order::findOrFail($response->getData(true)['data']['id'])->update([
-                    'order_number' => $prefix.str_pad((string) $next, 4, '0', STR_PAD_LEFT), 'status' => Order::STATUS_SERVED,
-                ]);
-            }
         });
     }
 
     private function seedRolesAndUsers(): void
     {
-        $roles = ['admin', 'akuntan', 'kasir', 'dapur', 'runner', 'gudang'];
-        foreach ($roles as $role) {
-            Role::firstOrCreate(['name' => $role]);
+        foreach (self::ROLES as $id => $name) {
+            $byId = Role::find($id);
+            $byName = Role::where('name', $name)->first();
+            if ($byId === null && $byName === null) {
+                Role::forceCreate(['id' => $id, 'name' => $name]);
+
+                continue;
+            }
+            if ($byId === null || $byId->name !== $name || $byName?->id !== $id) {
+                throw new RuntimeException("Role {$name} must have id {$id}; existing roles conflict and were not changed.");
+            }
         }
 
         $users = [

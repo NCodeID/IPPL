@@ -4,21 +4,13 @@ use App\Models\Ingredient;
 use App\Models\Order;
 use App\Models\PaymentMethod;
 use App\Models\Product;
-use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
-/**
- * DatabaseSeeder assigns fixed role_id 1-6 while RefreshDatabase rollbacks do not reset MySQL AUTO_INCREMENT,
- * so the roles are pre-created with the ids the seeder expects before running the real seeder.
- */
 beforeEach(function () {
-    foreach (['admin', 'akuntan', 'kasir', 'dapur', 'runner', 'gudang'] as $index => $name) {
-        Role::forceCreate(['id' => $index + 1, 'name' => $name]);
-    }
     $this->seed(DatabaseSeeder::class);
 });
 
