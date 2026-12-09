@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import AlertTriangle from 'lucide-react/icons/alert-triangle'
 import CheckCircle2 from 'lucide-react/icons/check-circle-2'
 import { Skeleton } from '@/components/Skeleton'
-import { StatusBadge, type StatusBadgeVariant } from '@/components/StatusBadge'
+import { StatusBadge } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import {
   fetchOrderMonitor,
@@ -10,6 +10,7 @@ import {
   type OrderMonitorResponse,
 } from '@/lib/dashboardApi'
 import { formatShortTime } from '@/lib/format'
+import { getOrderStatusMeta } from '@/lib/orderStatus'
 import { extractApiErrorMessage, serveOrder } from '@/lib/kasirApi'
 
 interface KasirOrdersTabProps {
@@ -20,15 +21,6 @@ interface KasirOrdersTabProps {
 }
 
 type MonitorFilter = 'all' | 'pending' | 'cooking' | 'ready' | 'served'
-
-const ORDER_STATUS_META: Record<string, { label: string; variant: StatusBadgeVariant }> = {
-  pending: { label: 'Menunggu', variant: 'neutral' },
-  cooking: { label: 'Dimasak', variant: 'warning' },
-  ready: { label: 'Siap antar', variant: 'brand' },
-  served: { label: 'Siap bayar', variant: 'success' },
-  completed: { label: 'Selesai', variant: 'success' },
-  cancelled: { label: 'Dibatalkan', variant: 'error' },
-}
 
 const MONITOR_FILTERS: { id: MonitorFilter; label: string }[] = [
   { id: 'all', label: 'Semua' },
@@ -231,10 +223,7 @@ export function KasirOrdersTab({
               </thead>
               <tbody className="divide-y divide-border">
                 {orders.map((order) => {
-                  const meta = ORDER_STATUS_META[order.status] ?? {
-                    label: order.status,
-                    variant: 'neutral' as StatusBadgeVariant,
-                  }
+                  const meta = getOrderStatusMeta(order.status)
                   const isTakeawayReady =
                     order.status === 'ready' && order.table_number === null
                   const isDineInReady =

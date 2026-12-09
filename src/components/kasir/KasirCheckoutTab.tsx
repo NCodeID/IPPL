@@ -4,7 +4,7 @@ import CheckCircle2 from 'lucide-react/icons/check-circle-2'
 import ExternalLink from 'lucide-react/icons/external-link'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
 import { Skeleton } from '@/components/Skeleton'
-import { StatusBadge, type StatusBadgeVariant } from '@/components/StatusBadge'
+import { StatusBadge } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -15,6 +15,7 @@ import {
   type CheckoutOrderItem,
 } from '@/lib/dashboardApi'
 import { formatRupiah, formatShortTime } from '@/lib/format'
+import { getOrderStatusMeta } from '@/lib/orderStatus'
 import {
   extractApiErrorMessage,
   fetchOrderDetail,
@@ -33,15 +34,6 @@ interface KasirCheckoutTabProps {
   onOpenOrderDetail: (orderId: number) => void
   onOpenReceipt: (paymentId: number) => void
   onLoadingChange: (loading: boolean) => void
-}
-
-const ORDER_STATUS_META: Record<string, { label: string; variant: StatusBadgeVariant }> = {
-  pending: { label: 'Menunggu', variant: 'neutral' },
-  cooking: { label: 'Dimasak', variant: 'warning' },
-  ready: { label: 'Siap antar', variant: 'brand' },
-  served: { label: 'Siap bayar', variant: 'success' },
-  completed: { label: 'Selesai', variant: 'success' },
-  cancelled: { label: 'Dibatalkan', variant: 'error' },
 }
 
 const alertIcon = <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
@@ -91,20 +83,23 @@ export function KasirCheckoutTab({
       .then((res) => {
         if (controller.signal.aborted) return
         setCheckout(res)
-        setSelectedOrderId((prev) => {
-          if (initialSelectedOrderId !== null) {
-            if (res.data.some((o) => o.id === initialSelectedOrderId)) {
-              onClearInitialOrder()
-              return initialSelectedOrderId
-            }
-            if (view === 'served') {
-              setView('all_unpaid')
-              return prev
-            }
+
+        if (initialSelectedOrderId !== null) {
+          if (res.data.some((o) => o.id === initialSelectedOrderId)) {
+            setSelectedOrderId(initialSelectedOrderId)
             onClearInitialOrder()
+            return
           }
-          return prev && res.data.some((o) => o.id === prev) ? prev : (res.data[0]?.id ?? null)
-        })
+          if (view === 'served') {
+            setView('all_unpaid')
+            return
+          }
+          onClearInitialOrder()
+        }
+
+        setSelectedOrderId((prev) =>
+          prev && res.data.some((o) => o.id === prev) ? prev : (res.data[0]?.id ?? null),
+        )
       })
       .catch((err) => {
         if (!controller.signal.aborted && !isRequestCanceled(err)) {
@@ -367,10 +362,7 @@ export function KasirCheckoutTab({
             <div className="divide-y divide-border overflow-y-auto">
               {checkout.data.map((order) => {
                 const isSelected = order.id === selectedOrderId
-                const statusMeta = ORDER_STATUS_META[order.status] ?? {
-                  label: order.status,
-                  variant: 'neutral' as StatusBadgeVariant,
-                }
+                const statusMeta = getOrderStatusMeta(order.status)
                 return (
                   <button
                     key={order.id}

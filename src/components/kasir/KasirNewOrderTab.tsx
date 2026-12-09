@@ -29,7 +29,7 @@ import {
 interface KasirNewOrderTabProps {
   preselectedTable: TableItem | null
   onClearPreselectedTable: () => void
-  onOrderCreated: (orderNumber: string) => void
+  onOrderCreated: () => void
   onGoToMonitor: () => void
 }
 
@@ -88,6 +88,9 @@ export function KasirNewOrderTab({
     activeHoldRef.current = activeHold
   }, [activeHold])
 
+  const preselectHandledRef = useRef<number | null>(null)
+  const tablesAbortRef = useRef<AbortController | null>(null)
+
   const [cart, setCart] = useState<CartItem[]>([])
   const [customerName, setCustomerName] = useState('')
   const [note, setNote] = useState('')
@@ -141,7 +144,9 @@ export function KasirNewOrderTab({
   }, [debouncedSearch, selectedCategoryId])
 
   const loadAvailableTables = useCallback(() => {
+    tablesAbortRef.current?.abort()
     const controller = new AbortController()
+    tablesAbortRef.current = controller
     setTablesLoading(true)
     fetchTables({ status: 'available', per_page: 50 }, controller.signal)
       .then((res) => {
@@ -151,13 +156,16 @@ export function KasirNewOrderTab({
       .finally(() => {
         if (!controller.signal.aborted) setTablesLoading(false)
       })
-    return () => controller.abort()
   }, [])
 
   useEffect(() => {
     if (orderType !== 'dine_in') return
-    return loadAvailableTables()
+    loadAvailableTables()
   }, [orderType, loadAvailableTables])
+
+  useEffect(() => {
+    return () => tablesAbortRef.current?.abort()
+  }, [])
 
   // Auto-renew hold every 2 minutes
   useEffect(() => {
@@ -222,7 +230,12 @@ export function KasirNewOrderTab({
   )
 
   useEffect(() => {
-    if (!preselectedTable) return
+    if (!preselectedTable) {
+      preselectHandledRef.current = null
+      return
+    }
+    if (preselectHandledRef.current === preselectedTable.id) return
+    preselectHandledRef.current = preselectedTable.id
     setOrderType('dine_in')
     void handleSelectTable(preselectedTable).finally(() => {
       onClearPreselectedTable()
@@ -364,7 +377,7 @@ export function KasirNewOrderTab({
       setCustomerName('')
       setNote('')
       setCreatedOrderNumber(created.order_number)
-      onOrderCreated(created.order_number)
+      onOrderCreated()
       if (orderType === 'dine_in') {
         loadAvailableTables()
       }
