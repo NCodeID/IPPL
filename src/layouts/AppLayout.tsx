@@ -140,35 +140,6 @@ export default function AppLayout() {
       {navItems.map((item) => {
         const Icon = NAV_ICONS[item.iconKey]
         const showLabel = isMobileDrawer || !sidebarCollapsed
-        if (item.path === '/dashboard' && !isMobileDrawer) {
-          return (
-            <NavLink
-              to={item.path}
-              title={!showLabel ? item.label : undefined}
-              className={({ isActive }) =>
-                [
-                  'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors',
-                  !showLabel ? 'justify-center px-2' : '',
-                  isActive
-                    ? 'bg-sidebar-accent text-white'
-                    : 'text-sidebar-foreground/75 hover:bg-sidebar-accent/55 hover:text-white',
-                ].join(' ')
-              }
-            >
-              {({ isActive }) => (
-                <>
-                  <Icon
-                    className={
-                      isActive ? 'size-4 shrink-0 text-brand-mint' : 'size-4 shrink-0 opacity-85'
-                    }
-                    aria-hidden="true"
-                  />
-                  {showLabel ? <span className="truncate">{item.label}</span> : null}
-                </>
-              )}
-            </NavLink>
-          )
-        }
         return (
           <NavLink
             key={item.path}

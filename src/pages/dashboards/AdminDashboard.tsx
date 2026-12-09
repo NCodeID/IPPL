@@ -479,7 +479,7 @@ export default function AdminDashboard() {
           {/* Floor table grid */}
           <section className="overflow-hidden rounded-lg border border-border bg-card">
             <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
-              <h2 className="text-sm font-semibold text-foreground">Meja lantai</h2>
+              <h2 className="text-sm font-semibold text-foreground">Detail Meja</h2>
               <span className="text-xs tabular-nums text-muted-foreground">
                 {occupiedTablesCount}/{totalTablesCount} terisi
               </span>
