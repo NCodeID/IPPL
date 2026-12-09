@@ -16,6 +16,7 @@ import {
 } from '@/lib/dashboardApi'
 import { formatRupiah, formatShortTime } from '@/lib/format'
 import { getOrderStatusMeta } from '@/lib/orderStatus'
+import { safeExternalUrl } from '@/lib/url'
 import {
   extractApiErrorMessage,
   fetchOrderDetail,
@@ -225,6 +226,7 @@ export function KasirCheckoutTab({
   const canPayQris = Boolean(
     selectedOrder && (selectedOrder.can_initiate_payment || selectedOrder.payment_in_progress),
   )
+  const qrisRedirectUrl = qrisSession ? safeExternalUrl(qrisSession.checkout?.redirect_url) : null
 
   return (
     <div
@@ -629,9 +631,9 @@ export function KasirCheckoutTab({
                     </Button>
                   ) : (
                     <div className="flex flex-wrap gap-2">
-                      {qrisSession.checkout?.redirect_url ? (
+                      {qrisRedirectUrl ? (
                         <a
-                          href={qrisSession.checkout.redirect_url}
+                          href={qrisRedirectUrl}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md border border-primary bg-card px-3 text-xs font-medium text-primary hover:bg-secondary"
