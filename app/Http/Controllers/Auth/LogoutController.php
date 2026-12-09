@@ -11,7 +11,7 @@ use OpenApi\Attributes as OA;
 |
 | Nama Fitur : Logout
 | Desc : Menghapus sesi sehingga pengguna diarahkan kehalaman login / landing page
-| 
+|
 */
 class LogoutController extends Controller
 {

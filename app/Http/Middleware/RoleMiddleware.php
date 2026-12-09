@@ -25,8 +25,8 @@ class RoleMiddleware
     ): Response {
         $user = $request->user();
 
-        if (!$user || !$user->hasRole($roles)) {
-            return response()->json(["message" => "Tidak punya akses"], 403);
+        if (! $user || ! $user->hasRole($roles)) {
+            return response()->json(['message' => 'Tidak punya akses'], 403);
         }
 
         return $next($request);

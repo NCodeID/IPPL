@@ -5,11 +5,9 @@ namespace App\Http\Controllers\Akuntan;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Models\OrderItem;
-use App\Models\Payment;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use OpenApi\Attributes as OA;
 
 class SalesReportController extends Controller
@@ -167,9 +165,9 @@ class SalesReportController extends Controller
         [$prevStart, $prevEnd] = $this->previousPeriod($periodStart, $periodEnd);
 
         $baseQuery = Order::query()
-            ->where('status', Order::STATUS_COMPLETED)
+            ->where('orders.status', Order::STATUS_COMPLETED)
             ->whereHas('payment', fn ($q) => $q->where('status', 'success'))
-            ->whereBetween('completed_at', [$periodStart, $periodEnd]);
+            ->whereBetween('orders.completed_at', [$periodStart, $periodEnd]);
 
         $currentMetrics = (clone $baseQuery)
             ->join('payments', 'payments.order_id', '=', 'orders.id')
@@ -182,9 +180,9 @@ class SalesReportController extends Controller
             ->first();
 
         $prevNetSales = Order::query()
-            ->where('status', Order::STATUS_COMPLETED)
+            ->where('orders.status', Order::STATUS_COMPLETED)
             ->whereHas('payment', fn ($q) => $q->where('status', 'success'))
-            ->whereBetween('completed_at', [$prevStart, $prevEnd])
+            ->whereBetween('orders.completed_at', [$prevStart, $prevEnd])
             ->join('payments', 'payments.order_id', '=', 'orders.id')
             ->where('payments.status', 'success')
             ->sum('payments.amount');

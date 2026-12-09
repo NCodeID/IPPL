@@ -61,16 +61,17 @@ class RoleController extends Controller
     {
         $query = Role::query();
 
-        if ($request->has("search")) {
-            $query->where("name", "like", "%" . $request->search . "%");
+        if ($request->has('search')) {
+            $query->where('name', 'like', '%'.$request->search.'%');
         }
 
         $roles = $query
-            ->with("permissions")
-            ->paginate($request->get("per_page", 15));
+            ->with('permissions')
+            ->paginate($request->get('per_page', 15));
 
         return response()->json($roles);
     }
+
     /*
     |
     | Nama Fitur : Membuat Role Baru (Store)
@@ -105,13 +106,14 @@ class RoleController extends Controller
     public function store(Request $request)
     {
         $request->validate([
-            "name" => "required|string|max:255|unique:roles,name",
+            'name' => 'required|string|max:255|unique:roles,name',
         ]);
 
-        $role = Role::create(["name" => $request->name]);
+        $role = Role::create(['name' => $request->name]);
 
         return response()->json($role, 201);
     }
+
     /*
     |
     | Nama Fitur : Menampilkan Detail Role (Show)
@@ -142,8 +144,9 @@ class RoleController extends Controller
     )]
     public function show(Role $role)
     {
-        return response()->json($role->load("permissions"));
+        return response()->json($role->load('permissions'));
     }
+
     /*
     |
     | Nama Fitur : Mengubah Data Role (Update)
@@ -192,21 +195,22 @@ class RoleController extends Controller
     public function update(Request $request, Role $role)
     {
         $request->validate([
-            "name" => "sometimes|string|max:255|unique:roles,name," . $role->id,
-            "permissions" => "sometimes|array",
-            "permissions.*" => "exists:permissions,id",
+            'name' => 'sometimes|string|max:255|unique:roles,name,'.$role->id,
+            'permissions' => 'sometimes|array',
+            'permissions.*' => 'exists:permissions,id',
         ]);
 
-        if ($request->has("name")) {
-            $role->update(["name" => $request->name]);
+        if ($request->has('name')) {
+            $role->update(['name' => $request->name]);
         }
 
-        if ($request->has("permissions")) {
+        if ($request->has('permissions')) {
             $role->permissions()->sync($request->permissions);
         }
 
-        return response()->json($role->load("permissions"));
+        return response()->json($role->load('permissions'));
     }
+
     /*
     |
     | Nama Fitur : Menghapus Role (Destroy)

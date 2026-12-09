@@ -69,7 +69,7 @@ class PermissionController extends Controller
 
         return response()->json($permissions);
     }
-    
+
     /*
     |
     | Nama Fitur : Menampilkan Detail Permission (Show)

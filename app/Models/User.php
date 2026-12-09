@@ -13,7 +13,6 @@ use Laravel\Sanctum\HasApiTokens;
 use OpenApi\Attributes as OA;
 
 /** @property-read Role|null $role */
-
 #[Fillable(['name', 'email', 'password', 'role_id', 'is_active'])]
 #[Hidden(['password', 'remember_token'])]
 #[OA\Schema(

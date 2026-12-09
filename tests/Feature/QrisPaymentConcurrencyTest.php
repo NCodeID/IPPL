@@ -70,7 +70,7 @@ try {
     $app = require 'bootstrap/app.php';
     $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
     $db = $app->make('db')->connection();
-    if (!$app->environment('testing') || $app->configurationIsCached() || $db->getDatabaseName() !== 'pos_runner_test' || $db->getConfig('host') !== '127.0.0.1' || $db->scalar('SELECT @@server_uuid') !== 'd78ea7f2-8e89-11f1-bc0d-f02f744bbc0f') {
+    if (!$app->environment('testing') || $app->configurationIsCached() || $db->getDatabaseName() !== 'pos_runner_test' || $db->getConfig('host') !== '127.0.0.1' || $db->scalar('SELECT @@server_uuid') !== '55729f10-e899-11f1-b151-00155dac688b') {
         throw new RuntimeException('Unsafe QRIS concurrency target');
     }
     echo 'READY:'.$db->scalar('SELECT CONNECTION_ID()').PHP_EOL;

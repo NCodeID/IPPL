@@ -127,7 +127,8 @@ test('login returns user and starts a session', function () {
 test('login returns akuntan role name as is', function () {
     $user = createUser('akuntan');
 
-    $this->postJson('/api/login', ['email' => $user->email, 'password' => 'password'])
+    $this->withHeaders(['Origin' => 'http://localhost:5173'])
+        ->postJson('/api/login', ['email' => $user->email, 'password' => 'password'])
         ->assertOk()
         ->assertJsonPath('user.role', 'akuntan');
 });

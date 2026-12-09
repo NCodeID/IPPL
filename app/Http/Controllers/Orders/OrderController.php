@@ -1067,8 +1067,8 @@ class OrderController extends Controller
 
             return [$current, $payment, true];
         });
-        if (! $created) {
-            return $this->qrisResponse($current, $payment, $settings, $payment->status === 'success' || $payment->snap_token !== null ? 200 : 202, true);
+        if (! $created && ($payment->status === 'success' || $payment->snap_token !== null)) {
+            return $this->qrisResponse($current, $payment, $settings, 200, true);
         }
         try {
             $response = $this->qrisHttp($settings)->post('https://app.sandbox.midtrans.com/snap/v1/transactions', [
@@ -1080,8 +1080,10 @@ class OrderController extends Controller
             return $this->qrisResponse($current, $payment, $settings, 202);
         }
         $token = $response->json('token');
+        $redirectUrl = $response->json('redirect_url');
         if ($response->status() !== 201 || ! is_string($token) || ! preg_match('/\A[A-Za-z0-9_-]{1,255}\z/', $token)
-            || $response->json('redirect_url') !== 'https://app.sandbox.midtrans.com/snap/v2/vtweb/'.$token) {
+            || ! is_string($redirectUrl) || ! str_starts_with($redirectUrl, 'https://app.sandbox.midtrans.com/snap/')
+            || ! str_ends_with($redirectUrl, '/'.$token)) {
             return $this->qrisResponse($current, $payment, $settings, $response->serverError() || $response->status() === 401 ? 503 : 202);
         }
 
@@ -1266,7 +1268,7 @@ class OrderController extends Controller
         ];
         if ($checkout && $payment->status === 'pending' && $payment->snap_token !== null) {
             abort_unless(preg_match('/\A[A-Za-z0-9_-]{1,255}\z/', $payment->snap_token), 409, 'Token lama tidak valid.');
-            $data['checkout'] = ['snap_token' => $payment->snap_token, 'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/'.$payment->snap_token];
+            $data['checkout'] = ['snap_token' => $payment->snap_token, 'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v4/redirection/'.$payment->snap_token];
         }
 
         return response()->json(['data' => $data], $status)->header('Cache-Control', 'private, no-store');
