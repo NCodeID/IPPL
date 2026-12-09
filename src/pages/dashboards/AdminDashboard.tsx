@@ -7,6 +7,7 @@ import TrendingUp from 'lucide-react/icons/trending-up'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/Skeleton'
 import { StatusBadge, type StatusBadgeVariant } from '@/components/StatusBadge'
+import { DonutChart } from '@/components/DonutChart'
 import { Button } from '@/components/ui/button'
 import {
   fetchBestSellers,
@@ -147,7 +148,33 @@ export default function AdminDashboard() {
   const occupancyPct =
     totalTablesCount > 0 ? Math.round((occupiedTablesCount / totalTablesCount) * 100) : 0
 
-  const topQuantity = bestSellers[0]?.total_quantity ?? 0
+  const tableComposition = useMemo(() => {
+    let available = 0
+    let processing = 0
+    let occupied = 0
+    for (const table of tables) {
+      if (table.status === 'available') available++
+      else if (table.status === 'processing') processing++
+      else if (table.status === 'occupied') occupied++
+    }
+    return { available, processing, occupied }
+  }, [tables])
+
+  const ringOccupancyPct =
+    totalTablesCount > 0
+      ? Math.round((tableComposition.occupied / totalTablesCount) * 100)
+      : 0
+
+  const ringSegments = [
+    { label: 'Terisi', value: tableComposition.occupied, color: 'var(--primary)' },
+    { label: 'Diproses', value: tableComposition.processing, color: 'var(--status-warning)' },
+    { label: 'Tersedia', value: tableComposition.available, color: 'var(--brand-mint)' },
+  ]
+
+  const maxBestSellerRevenue = useMemo(
+    () => bestSellers.reduce((max, item) => Math.max(max, item.total_revenue), 0),
+    [bestSellers],
+  )
   const salesDelta = salesReport?.summary.net_sales_change_percent ?? null
 
   return (
@@ -476,6 +503,62 @@ export default function AdminDashboard() {
 
         {/* Right 4 cols */}
         <div className="space-y-6 lg:col-span-4">
+          {/* Table composition ring */}
+          <section className="overflow-hidden rounded-lg border border-border bg-card">
+            <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-foreground">Komposisi meja</h2>
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {totalTablesCount} meja
+              </span>
+            </div>
+            {loading && tables.length === 0 ? (
+              <div className="flex items-center justify-center p-6">
+                <Skeleton className="size-44 rounded-full" />
+              </div>
+            ) : totalTablesCount === 0 ? (
+              <p className="p-5 text-sm text-muted-foreground">Belum ada meja aktif terdaftar.</p>
+            ) : (
+              <div className="flex flex-col-reverse items-center gap-5 p-5 sm:grid sm:grid-cols-[1fr_auto] sm:items-center">
+                <ul className="w-full space-y-2.5">
+                  {ringSegments.map((segment) => {
+                    const pct =
+                      totalTablesCount > 0
+                        ? Math.round((segment.value / totalTablesCount) * 100)
+                        : 0
+                    return (
+                      <li
+                        key={segment.label}
+                        className="flex items-center justify-between gap-3 text-sm"
+                      >
+                        <span className="flex items-center gap-2 text-muted-foreground">
+                          <span
+                            className="size-2.5 rounded-full"
+                            style={{ backgroundColor: segment.color }}
+                            aria-hidden="true"
+                          />
+                          {segment.label}
+                        </span>
+                        <span className="font-semibold tabular-nums text-foreground">
+                          {segment.value}
+                          <span className="ml-1 text-xs font-normal text-ink-muted">{pct}%</span>
+                        </span>
+                      </li>
+                    )
+                  })}
+                </ul>
+                <DonutChart
+                  segments={ringSegments}
+                  ariaLabel={`Okupansi meja ${ringOccupancyPct}%: ${tableComposition.occupied} terisi, ${tableComposition.processing} diproses, ${tableComposition.available} tersedia dari ${totalTablesCount} meja`}
+                >
+                  <span className="text-3xl font-semibold tabular-nums tracking-[-0.02em] text-foreground">
+                    {ringOccupancyPct}%
+                  </span>
+                  <span className="mt-0.5 text-xs text-muted-foreground">terisi</span>
+                </DonutChart>
+              </div>
+            )}
+          </section>
+
           {/* Floor table grid */}
           <section className="overflow-hidden rounded-lg border border-border bg-card">
             <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
@@ -543,26 +626,34 @@ export default function AdminDashboard() {
               <div className="divide-y divide-border">
                 {bestSellers.map((item) => {
                   const ratio =
-                    topQuantity > 0 ? Math.round((item.total_quantity / topQuantity) * 100) : 0
+                    maxBestSellerRevenue > 0
+                      ? Math.round((item.total_revenue / maxBestSellerRevenue) * 100)
+                      : 0
                   return (
-                    <div key={item.rank} className="space-y-1.5 px-5 py-3.5">
-                      <div className="flex items-baseline justify-between gap-2">
+                    <div key={item.rank} className="px-5 py-3.5">
+                      <div className="flex items-baseline justify-between gap-3">
                         <p className="truncate text-sm font-medium text-foreground">
+                          <span className="mr-1.5 tabular-nums text-ink-muted">{item.rank}.</span>
                           {item.product?.name ?? 'Produk'}
                         </p>
-                        <span className="shrink-0 text-xs font-semibold tabular-nums text-foreground">
+                        <span className="shrink-0 text-sm font-semibold tabular-nums text-foreground">
+                          {formatRupiah(item.total_revenue)}
+                        </span>
+                      </div>
+                      <div className="mt-2 flex items-center gap-3">
+                        <div
+                          className="h-2 flex-1 overflow-hidden rounded-full bg-secondary"
+                          aria-hidden="true"
+                        >
+                          <div
+                            className="h-full rounded-full bg-primary transition-[width] duration-500 ease-out motion-reduce:transition-none"
+                            style={{ width: `${ratio}%` }}
+                          />
+                        </div>
+                        <span className="shrink-0 text-xs tabular-nums text-ink-muted">
                           {formatNumber(item.total_quantity)} porsi
                         </span>
                       </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
-                        <div
-                          className="h-full rounded-full bg-primary"
-                          style={{ width: `${ratio}%` }}
-                        />
-                      </div>
-                      <p className="text-xs tabular-nums text-ink-muted">
-                        {formatRupiah(item.total_revenue)}
-                      </p>
                     </div>
                   )
                 })}
