@@ -1,26 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import AlertTriangle from 'lucide-react/icons/alert-triangle'
-import RefreshCw from 'lucide-react/icons/refresh-cw'
-import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/Skeleton'
 import { StatusBadge, type StatusBadgeVariant } from '@/components/StatusBadge'
-import { WorkspaceTabs } from '@/components/WorkspaceTabs'
 import { Button } from '@/components/ui/button'
-import { useUrlTab, type WorkspaceTabItem } from '@/hooks/useUrlTab'
-import {
-  fetchOrderMonitor,
-  fetchTables,
-  isRequestCanceled,
-  type OrderMonitorRow,
-  type TableItem,
-} from '@/lib/dashboardApi'
-import { formatShortTime } from '@/lib/format'
+import { fetchTables, isRequestCanceled, type TableItem } from '@/lib/dashboardApi'
 import { extractApiErrorMessage, serveOrder } from '@/lib/kasirApi'
-
-const RUNNER_TABS: readonly WorkspaceTabItem[] = [
-  { id: 'tables', label: 'Denah & Status Meja' },
-  { id: 'orders', label: 'Monitor & Antar Pesanan' },
-]
 
 type TableFilter = 'all' | TableItem['status']
 
@@ -33,33 +17,51 @@ const TABLE_STATUS_META: Record<
   occupied: { label: 'Terisi', variant: 'brand' },
 }
 
-const ORDER_STATUS_META: Record<string, { label: string; variant: StatusBadgeVariant }> = {
-  pending: { label: 'Menunggu', variant: 'neutral' },
-  cooking: { label: 'Dimasak', variant: 'warning' },
-  ready: { label: 'Siap antar', variant: 'success' },
-  served: { label: 'Disajikan', variant: 'brand' },
-}
+const TABLE_FILTERS = [
+  { id: 'all', label: 'Semua' },
+  { id: 'available', label: 'Tersedia' },
+  { id: 'processing', label: 'Diproses' },
+  { id: 'occupied', label: 'Terisi' },
+] as const
 
 const alertIcon = <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
 
 export default function RunnerDashboard() {
-  const [activeTab, setActiveTab] = useUrlTab(RUNNER_TABS)
   const [tableFilter, setTableFilter] = useState<TableFilter>('all')
   const [refreshTick, setRefreshTick] = useState(0)
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-
-  const [tables, setTables] = useState<TableItem[]>([])
-  const [orders, setOrders] = useState<OrderMonitorRow[]>([])
-  const [servingId, setServingId] = useState<number | null>(null)
   const [servedNotice, setServedNotice] = useState<string | null>(null)
+  const [tables, setTables] = useState<TableItem[]>([])
+  const [servingId, setServingId] = useState<number | null>(null)
 
   const triggerRefresh = useCallback(() => {
     setRefreshTick((prev) => prev + 1)
   }, [])
 
+  useEffect(() => {
+    const controller = new AbortController()
+    setLoading(true)
+    setErrorMessage(null)
+
+    fetchTables({ per_page: 50 }, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) setTables(res.data)
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted && !isRequestCanceled(err)) {
+          setErrorMessage('Gagal memuat data operasional runner.')
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+
+    return () => controller.abort()
+  }, [refreshTick])
+
   const handleServe = useCallback(
-    async (order: OrderMonitorRow) => {
+    async (order: { id: number; order_number: string }) => {
       if (servingId !== null) return
       setServingId(order.id)
       setErrorMessage(null)
@@ -77,44 +79,33 @@ export default function RunnerDashboard() {
     [servingId, triggerRefresh],
   )
 
-  useEffect(() => {
-    const controller = new AbortController()
-    setLoading(true)
-    setErrorMessage(null)
-
-    const load =
-      activeTab === 'tables'
-        ? fetchTables({ per_page: 50 }, controller.signal).then((res) => {
-            if (!controller.signal.aborted) setTables(res.data)
-          })
-        : fetchOrderMonitor({ per_page: 30 }, controller.signal).then((res) => {
-            if (!controller.signal.aborted) setOrders(res.data)
-          })
-
-    load
-      .catch((err) => {
-        if (!controller.signal.aborted && !isRequestCanceled(err)) {
-          setErrorMessage('Gagal memuat data operasional runner.')
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false)
-      })
-
-    return () => controller.abort()
-  }, [activeTab, refreshTick])
-
   const filteredTables = useMemo(() => {
     if (tableFilter === 'all') return tables
     return tables.filter((table) => table.status === tableFilter)
   }, [tables, tableFilter])
 
+  const readyCount = useMemo(
+    () => tables.filter((table) => table.order?.order_status === 'ready').length,
+    [tables],
+  )
+
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Operasional runner"
-        subtitle="Kelola ketersediaan meja, catat pesanan pelanggan, dan antar hidangan siap saji."
-        actions={
+    <div className="space-y-5">
+      <header className="flex flex-wrap items-end justify-between gap-3 border-b border-border pb-4">
+        <div>
+          <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.02em] text-foreground sm:text-2xl">
+            Operasional meja
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Pantau setiap meja dan proses pesanannya langsung di satu halaman.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {readyCount > 0 ? (
+            <span className="rounded-full bg-status-warning-bg px-2.5 py-1 text-xs font-semibold tabular-nums text-status-warning">
+              {readyCount} siap antar
+            </span>
+          ) : null}
           <Button
             type="button"
             variant="outline"
@@ -123,20 +114,10 @@ export default function RunnerDashboard() {
             onClick={triggerRefresh}
             className="h-8 cursor-pointer gap-1.5 rounded-lg border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-secondary"
           >
-            <span className={loading ? 'inline-flex animate-spin' : 'inline-flex'}>
-              <RefreshCw className="size-3.5" aria-hidden="true" />
-            </span>
-            <span>Muat ulang</span>
+            {loading ? 'Memuat...' : 'Muat ulang'}
           </Button>
-        }
-      />
-
-      <WorkspaceTabs
-        tabs={RUNNER_TABS}
-        activeTab={activeTab}
-        onChange={setActiveTab}
-        ariaLabel="Workspace runner"
-      />
+        </div>
+      </header>
 
       {errorMessage ? (
         <div
@@ -159,158 +140,103 @@ export default function RunnerDashboard() {
         </div>
       ) : null}
 
-      {activeTab === 'tables' ? (
-        <section
-          role="tabpanel"
-          id="tabpanel-tables"
-          aria-labelledby="tab-tables"
-          className="space-y-4"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-5 py-3.5">
-            <h2 className="text-sm font-semibold text-foreground">Denah lantai restoran</h2>
-            <div className="inline-flex rounded-md border border-border bg-background p-0.5 text-xs">
-              {(
-                [
-                  { id: 'all', label: 'Semua' },
-                  { id: 'available', label: 'Tersedia' },
-                  { id: 'processing', label: 'Diproses' },
-                  { id: 'occupied', label: 'Terisi' },
-                ] as const
-              ).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setTableFilter(item.id)}
-                  className={
-                    tableFilter === item.id
-                      ? 'cursor-pointer rounded-sm bg-card px-2.5 py-1 font-medium text-foreground'
-                      : 'cursor-pointer rounded-sm px-2.5 py-1 text-muted-foreground hover:text-foreground'
-                  }
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          </div>
+      {servedNotice ? (
+        <div className="rounded-lg border border-status-success/30 bg-status-success-bg px-4 py-2.5 text-xs font-medium text-status-success">
+          {servedNotice}
+        </div>
+      ) : null}
 
-          {loading && tables.length === 0 ? (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <Skeleton className="h-24 w-full" />
-              <Skeleton className="h-24 w-full" />
-              <Skeleton className="h-24 w-full" />
-            </div>
-          ) : filteredTables.length === 0 ? (
-            <div className="rounded-lg border border-border bg-card p-8 text-center text-sm text-muted-foreground">
-              Tidak ada meja yang sesuai dengan filter status saat ini.
-            </div>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {filteredTables.map((table) => {
-                const meta = TABLE_STATUS_META[table.status]
-                return (
-                  <div
-                    key={table.id}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card p-5"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-base font-semibold tabular-nums text-foreground">
-                        Meja {table.number}
-                      </p>
-                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                        Kapasitas {table.capacity} orang
-                        {table.order ? ` • ${table.order.order_number}` : ''}
-                      </p>
-                    </div>
-                    <StatusBadge variant={meta.variant} label={meta.label} />
+      <div className="inline-flex rounded-lg border border-border bg-secondary/60 p-0.5 text-xs">
+        {TABLE_FILTERS.map((filter) => (
+          <button
+            key={filter.id}
+            type="button"
+            onClick={() => setTableFilter(filter.id)}
+            aria-pressed={tableFilter === filter.id}
+            className={
+              tableFilter === filter.id
+                ? 'cursor-pointer rounded-md bg-card px-3 py-1 font-semibold text-primary shadow-xs'
+                : 'cursor-pointer rounded-md px-3 py-1 font-medium text-muted-foreground hover:text-foreground'
+            }
+          >
+            {filter.label}
+          </button>
+        ))}
+      </div>
+
+      {loading && filteredTables.length === 0 ? (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <Skeleton className="h-36 w-full" />
+          <Skeleton className="h-36 w-full" />
+          <Skeleton className="h-36 w-full" />
+        </div>
+      ) : filteredTables.length === 0 ? (
+        <div className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
+          Tidak ada meja untuk filter ini.
+        </div>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {filteredTables.map((table) => {
+            const order = table.order
+            const meta = TABLE_STATUS_META[table.status]
+            const isReady = order?.order_status === 'ready'
+            return (
+              <article
+                key={table.id}
+                className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5 shadow-sm transition-colors hover:border-brand-accent/40"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-base font-semibold tabular-nums text-foreground">
+                      Meja {table.number}
+                    </p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Kapasitas {table.capacity} orang
+                    </p>
                   </div>
-                )
-              })}
-            </div>
-          )}
-        </section>
-      ) : null}
+                  <StatusBadge variant={meta.variant} label={meta.label} />
+                </div>
 
-      {activeTab === 'orders' ? (
-        <section
-          role="tabpanel"
-          id="tabpanel-orders"
-          aria-labelledby="tab-orders"
-          className="overflow-hidden rounded-lg border border-border bg-card"
-        >
-          <div className="border-b border-border px-5 py-3.5">
-            <h2 className="text-sm font-semibold text-foreground">Antrean pesanan aktif</h2>
-          </div>
-          {servedNotice ? (
-            <div className="border-b border-border bg-status-success-bg px-5 py-2.5 text-xs font-medium text-status-success">
-              {servedNotice}
-            </div>
-          ) : null}
-          {loading && orders.length === 0 ? (
-            <div className="space-y-3 p-5">
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
-            </div>
-          ) : orders.length === 0 ? (
-            <p className="p-8 text-center text-sm text-muted-foreground">
-              Belum ada pesanan aktif saat ini.
-            </p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-border bg-secondary/45 text-xs font-medium text-muted-foreground">
-                  <tr>
-                    <th className="px-5 py-2.5">No. Order</th>
-                    <th className="px-4 py-2.5">Meja / Tipe</th>
-                    <th className="px-4 py-2.5">Status</th>
-                    <th className="px-5 py-2.5 text-right">Masuk</th>
-                    <th className="px-5 py-2.5 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {orders.map((order) => {
-                    const meta = ORDER_STATUS_META[order.status] ?? {
-                      label: order.status,
-                      variant: 'neutral' as StatusBadgeVariant,
-                    }
-                    return (
-                      <tr key={order.id} className="hover:bg-secondary/35">
-                        <td className="px-5 py-3 font-medium tabular-nums text-foreground">
-                          {order.order_number}
-                        </td>
-                        <td className="px-4 py-3 text-muted-foreground">
-                          {order.table_number != null ? `Meja ${order.table_number}` : 'Takeaway'}
-                          {order.customer_name ? ` — ${order.customer_name}` : ''}
-                        </td>
-                        <td className="px-4 py-3">
-                          <StatusBadge variant={meta.variant} label={meta.label} />
-                        </td>
-                        <td className="px-5 py-3 text-right text-xs tabular-nums text-ink-muted">
-                          {formatShortTime(order.created_at)}
-                        </td>
-                        <td className="px-5 py-3 text-right">
-                          {order.status === 'ready' ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              disabled={servingId === order.id}
-                              onClick={() => void handleServe(order)}
-                              className="h-7 cursor-pointer rounded bg-primary px-2.5 text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
-                            >
-                              {servingId === order.id ? 'Menyajikan...' : 'Sajikan'}
-                            </Button>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">—</span>
-                          )}
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      ) : null}
+                {order ? (
+                  <div className="rounded-lg bg-secondary/50 px-3 py-2">
+                    <p className="text-xs font-medium tabular-nums text-foreground">
+                      {order.order_number}
+                      {order.customer_name ? ` · ${order.customer_name}` : ''}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      {isReady
+                        ? 'Siap antar — tandai sudah disajikan'
+                        : `Status pesanan: ${order.order_status}`}
+                    </p>
+                  </div>
+                ) : (
+                  <p className="rounded-lg border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
+                    Belum ada pesanan aktif
+                  </p>
+                )}
+
+                <div className="mt-auto flex items-center justify-end gap-2">
+                  {order && isReady ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={servingId === order.id}
+                      onClick={() =>
+                        void handleServe({ id: order.id, order_number: order.order_number })
+                      }
+                      className="h-8 cursor-pointer rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
+                    >
+                      {servingId === order.id ? 'Menyajikan...' : 'Sajikan'}
+                    </Button>
+                  ) : order ? (
+                    <span className="text-xs text-muted-foreground">Menunggu dapur</span>
+                  ) : null}
+                </div>
+              </article>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }
