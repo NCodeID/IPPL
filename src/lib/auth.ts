@@ -1,9 +1,16 @@
 import { isAxiosError } from 'axios'
 import { hasXsrfCookie, http } from './http'
 
+export interface Permission {
+  id: number
+  name: string
+  description?: string | null
+}
+
 export interface Role {
   id: number
   name: string
+  permissions?: Permission[]
 }
 
 export interface AuthUser {

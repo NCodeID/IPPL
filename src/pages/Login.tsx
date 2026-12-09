@@ -15,6 +15,7 @@ import loginLogoMark from '@/assets/images/login-logo-mark.svg'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { canAccessPath } from '@/config/navigation'
 import { useAuth } from '@/contexts/AuthContext'
 import { ensureCsrfCookie } from '@/lib/auth'
 import { preloadAuthenticatedApp } from '@/router'
@@ -44,8 +45,8 @@ const loginBanner = (
           className="size-full object-cover brightness-[0.8] contrast-[0.95] saturate-[0.85]"
         />
       </picture>
-      <div className="absolute inset-0 bg-[#14100C]/55" />
-      <div className="absolute inset-0 bg-gradient-to-b from-[#14100C]/70 via-[#14100C]/20 to-[#14100C]/75" />
+      <div className="absolute inset-0 bg-[#0B2016]/55" />
+      <div className="absolute inset-0 bg-gradient-to-b from-[#0B2016]/80 via-[#0B2016]/25 to-[#0B2016]/85" />
     </div>
 
     <div className="relative z-10 flex flex-col items-center text-center">
@@ -56,18 +57,19 @@ const loginBanner = (
           width={22}
           height={21}
           decoding="async"
-          className="h-[21.35px] w-[22px] shrink-0 opacity-90"
+          className="h-[21.35px] w-[22px] shrink-0 opacity-95"
         />
-        <span className="text-[20px] font-medium leading-6 text-[#F5F1EB]/95">RestoNexa</span>
+        <span className="text-[20px] font-medium leading-6 text-[#F4F7F4]">RestoNexa</span>
       </div>
-      <h2 className="mt-8 max-w-[520px] font-serif text-[clamp(2.25rem,3.5vw,3.5rem)] font-medium leading-[1.08] tracking-[-0.03em] text-[#F5F1EB]/92 [text-shadow:0_2px_20px_rgba(0,0,0,0.4)]">
+      <div className="mt-5 h-px w-12 bg-brand-mint/50" />
+      <h2 className="mt-6 max-w-[520px] font-serif text-[clamp(2.25rem,3.5vw,3.5rem)] font-medium leading-[1.08] tracking-[-0.03em] text-[#F4F7F4]/95 [text-shadow:0_2px_20px_rgba(0,0,0,0.45)]">
         Kelola Restoran
         <br />
         Lebih Efisien
       </h2>
     </div>
 
-    <p className="relative z-10 max-w-[540px] text-center text-[14px] leading-[20px] tracking-[-0.02em] text-[#F5F1EB]/78">
+    <p className="relative z-10 max-w-[540px] text-center text-[14px] leading-[20px] tracking-[-0.02em] text-[#F4F7F4]/80">
       Pantau pesanan, ketersediaan meja, dan transaksi kasir RestoNexa.
     </p>
   </div>
@@ -75,23 +77,23 @@ const loginBanner = (
 
 const mobileBrandHeader = (
   <div className="flex items-center justify-center gap-2 lg:hidden">
-    <span className="text-base font-semibold text-[#121212]">RestoNexa</span>
+    <span className="text-base font-semibold text-primary">RestoNexa</span>
   </div>
 )
 
 const loginFormHeader = (
   <div className="flex flex-col items-center gap-2.5 text-center">
-    <h1 className="font-serif text-[40px] font-semibold leading-[1.2] tracking-[-0.04em] text-[#121212] sm:text-[48px] sm:leading-[60px]">
+    <h1 className="font-serif text-[40px] font-semibold leading-[1.2] tracking-[-0.04em] text-foreground sm:text-[48px] sm:leading-[60px]">
       Welcome Back
     </h1>
-    <p className="text-[14px] leading-[20px] tracking-[-0.02em] text-[#3D3D3D]">
+    <p className="text-[14px] leading-[20px] tracking-[-0.02em] text-muted-foreground">
       Silakan masukkan email dan password yang diberikan admin untuk mengakses akun Anda.
     </p>
   </div>
 )
 
 const loginFooter = (
-  <p className="absolute inset-x-0 bottom-6 text-center text-[12px] text-[#959CB6]">
+  <p className="absolute inset-x-0 bottom-6 text-center text-[12px] text-ink-muted">
     © 2026 RestoNexa. Penyelesaian tugas IMPAL
   </p>
 )
@@ -127,8 +129,7 @@ export default function Login() {
   const { user, login } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
-  const from = (location.state as LocationState | null)?.from?.pathname ?? '/'
-  const isAuthenticated = Boolean(user)
+  const rawFrom = (location.state as LocationState | null)?.from?.pathname
 
   const [showPassword, setShowPassword] = useState(false)
 
@@ -146,14 +147,18 @@ export default function Login() {
   })
 
   useEffect(() => {
-    if (isAuthenticated) navigate(from, { replace: true })
-  }, [isAuthenticated, from, navigate])
+    if (!user) return
+    const target = rawFrom && canAccessPath(user, rawFrom) ? rawFrom : '/dashboard'
+    navigate(target, { replace: true })
+  }, [user, rawFrom, navigate])
 
   async function onSubmit(values: LoginFormValues) {
     clearErrors('root')
     try {
-      await login(values.email.trim().toLowerCase(), values.password)
-      navigate(from, { replace: true })
+      const authenticatedUser = await login(values.email.trim().toLowerCase(), values.password)
+      const target =
+        rawFrom && canAccessPath(authenticatedUser, rawFrom) ? rawFrom : '/dashboard'
+      navigate(target, { replace: true })
     } catch (err) {
       const parsedError = parseLoginApiError(err)
 
@@ -175,12 +180,12 @@ export default function Login() {
   }
 
   return (
-    <div className="flex min-h-screen w-full bg-white lg:h-screen lg:overflow-hidden">
+    <div className="flex min-h-screen w-full bg-background lg:h-screen lg:overflow-hidden">
       {loginBanner}
 
       {/* Right: login form */}
-      <div className="relative flex w-full flex-col items-center justify-center bg-white px-6 py-12 sm:px-12 lg:w-[42%] lg:min-w-[460px] lg:max-w-[600px] lg:px-16">
-        <div className="flex w-full max-w-[400px] flex-col gap-10 xl:max-w-[448px] xl:gap-12">
+      <div className="relative flex w-full flex-col items-center justify-center bg-background px-6 py-12 sm:px-12 lg:w-[42%] lg:min-w-[460px] lg:max-w-[600px] lg:px-14">
+        <div className="flex w-full max-w-[420px] flex-col gap-8 rounded-xl border border-border bg-card p-7 sm:p-10">
           {mobileBrandHeader}
           {loginFormHeader}
 
@@ -189,7 +194,7 @@ export default function Login() {
               <div
                 role="alert"
                 aria-live="assertive"
-                className="flex items-start gap-2.5 rounded-[4px] border border-destructive/30 bg-destructive/5 px-3.5 py-2.5 text-[13px] leading-5 text-destructive"
+                className="flex items-start gap-2.5 rounded-[4px] border border-destructive/30 bg-status-error-bg px-3.5 py-2.5 text-[13px] leading-5 text-destructive"
               >
                 {alertIcon}
                 <span>{errors.root.message}</span>
@@ -200,7 +205,7 @@ export default function Login() {
               <div className="flex flex-col gap-2">
                 <Label
                   htmlFor="email"
-                  className="text-[14px] font-medium leading-[20px] tracking-[-0.02em] text-[#121212]"
+                  className="text-[14px] font-medium leading-[20px] tracking-[-0.02em] text-foreground"
                 >
                   Email
                 </Label>
@@ -219,7 +224,7 @@ export default function Login() {
                   {...register('email', {
                     onChange: () => clearErrors('root'),
                   })}
-                  className="h-12 rounded-[4px] border-[#EDEDED] bg-white px-4 py-3.5 text-[14px] text-[#121212] shadow-none placeholder:text-[#6B6B6B] focus-visible:border-[#121212] focus-visible:ring-[#121212]/10 aria-invalid:border-destructive aria-invalid:focus-visible:border-destructive aria-invalid:focus-visible:ring-destructive/15 md:text-[14px]"
+                  className="h-12 rounded-[4px] border-border bg-card px-4 py-3.5 text-[14px] text-foreground shadow-none placeholder:text-ink-muted focus-visible:border-primary focus-visible:ring-brand-accent/20 aria-invalid:border-destructive aria-invalid:focus-visible:border-destructive aria-invalid:focus-visible:ring-destructive/15 md:text-[14px]"
                 />
                 {errors.email?.message ? (
                   <p id="email-error" role="alert" className="text-[13px] leading-5 text-destructive">
@@ -231,7 +236,7 @@ export default function Login() {
               <div className="flex flex-col gap-2">
                 <Label
                   htmlFor="password"
-                  className="text-[14px] font-medium leading-[20px] tracking-[-0.02em] text-[#121212]"
+                  className="text-[14px] font-medium leading-[20px] tracking-[-0.02em] text-foreground"
                 >
                   Password
                 </Label>
@@ -248,7 +253,7 @@ export default function Login() {
                     {...register('password', {
                       onChange: () => clearErrors('root'),
                     })}
-                    className="h-12 rounded-[4px] border-[#EDEDED] bg-white py-3.5 pl-4 pr-11 text-[14px] text-[#121212] shadow-none placeholder:text-[#6B6B6B] focus-visible:border-[#121212] focus-visible:ring-[#121212]/10 aria-invalid:border-destructive aria-invalid:focus-visible:border-destructive aria-invalid:focus-visible:ring-destructive/15 md:text-[14px]"
+                    className="h-12 rounded-[4px] border-border bg-card py-3.5 pl-4 pr-11 text-[14px] text-foreground shadow-none placeholder:text-ink-muted focus-visible:border-primary focus-visible:ring-brand-accent/20 aria-invalid:border-destructive aria-invalid:focus-visible:border-destructive aria-invalid:focus-visible:ring-destructive/15 md:text-[14px]"
                   />
                   <button
                     type="button"
@@ -256,7 +261,7 @@ export default function Login() {
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
                     aria-pressed={showPassword}
-                    className="absolute right-3.5 inline-flex items-center justify-center rounded-sm text-[#6B6B6B] transition-colors hover:text-[#121212] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#121212]/20 disabled:pointer-events-none disabled:opacity-50"
+                    className="absolute right-3.5 inline-flex items-center justify-center rounded-sm text-ink-muted transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/25 disabled:pointer-events-none disabled:opacity-50"
                   >
                     {showPassword ? eyeOffIcon : eyeIconImg}
                   </button>
@@ -279,7 +284,7 @@ export default function Login() {
               aria-busy={isSubmitting}
               onMouseEnter={preloadAuthenticatedApp}
               onFocus={preloadAuthenticatedApp}
-              className="h-12 w-full rounded-[4px] bg-[#121212] px-4 py-3 text-[14px] font-semibold leading-6 tracking-[-0.02em] text-white hover:bg-[#121212]/90"
+              className="h-12 w-full rounded-[4px] bg-primary px-4 py-3 text-[14px] font-semibold leading-6 tracking-[-0.02em] text-primary-foreground hover:bg-brand-hover"
             >
               {isSubmitting ? submitLoadingContent : 'Sign In'}
             </Button>

@@ -1,0 +1,620 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import AlertTriangle from 'lucide-react/icons/alert-triangle'
+import RefreshCw from 'lucide-react/icons/refresh-cw'
+import TrendingDown from 'lucide-react/icons/trending-down'
+import TrendingUp from 'lucide-react/icons/trending-up'
+import { PageHeader } from '@/components/PageHeader'
+import { Skeleton } from '@/components/Skeleton'
+import { StatusBadge, type StatusBadgeVariant } from '@/components/StatusBadge'
+import { Button } from '@/components/ui/button'
+import {
+  fetchBestSellers,
+  fetchCashierCheckout,
+  fetchPurchaseRequests,
+  fetchSalesReports,
+  fetchTables,
+  isRequestCanceled,
+  type BestSellerRow,
+  type CashierCheckoutResponse,
+  type PurchaseRequestsResponse,
+  type SalesReportResponse,
+  type TableItem,
+} from '@/lib/dashboardApi'
+import {
+  formatNumber,
+  formatRupiah,
+  formatShortDateTime,
+  formatShortTime,
+  type DashboardPeriod,
+} from '@/lib/format'
+
+const PERIOD_OPTIONS: readonly { id: DashboardPeriod; label: string }[] = [
+  { id: 'today', label: 'Hari ini' },
+  { id: '7days', label: '7 hari' },
+  { id: 'this_month', label: 'Bulan ini' },
+]
+
+type UnpaidFilter = 'all' | 'served' | 'processing'
+
+const ORDER_STATUS_META: Record<string, { label: string; variant: StatusBadgeVariant }> = {
+  pending: { label: 'Menunggu', variant: 'neutral' },
+  cooking: { label: 'Dimasak', variant: 'warning' },
+  ready: { label: 'Siap antar', variant: 'brand' },
+  served: { label: 'Siap bayar', variant: 'success' },
+}
+
+const TABLE_STATUS_META: Record<
+  TableItem['status'],
+  { label: string; variant: StatusBadgeVariant }
+> = {
+  available: { label: 'Tersedia', variant: 'success' },
+  processing: { label: 'Diproses', variant: 'warning' },
+  occupied: { label: 'Terisi', variant: 'brand' },
+}
+
+const alertIcon = <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+const trendUpIcon = <TrendingUp className="size-3.5 shrink-0" aria-hidden="true" />
+const trendDownIcon = <TrendingDown className="size-3.5 shrink-0" aria-hidden="true" />
+
+export default function AdminDashboard() {
+  const [period, setPeriod] = useState<DashboardPeriod>('today')
+  const [unpaidFilter, setUnpaidFilter] = useState<UnpaidFilter>('all')
+  const [refreshTick, setRefreshTick] = useState(0)
+
+  const [loading, setLoading] = useState(true)
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+
+  const [salesReport, setSalesReport] = useState<SalesReportResponse | null>(null)
+  const [checkout, setCheckout] = useState<CashierCheckoutResponse | null>(null)
+  const [tables, setTables] = useState<TableItem[]>([])
+  const [bestSellers, setBestSellers] = useState<BestSellerRow[]>([])
+  const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequestsResponse | null>(null)
+
+  const triggerRefresh = useCallback(() => {
+    setRefreshTick((prev) => prev + 1)
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setLoading(true)
+    setErrorMessage(null)
+
+    Promise.allSettled([
+      fetchSalesReports({ period, per_page: 5 }, controller.signal),
+      fetchCashierCheckout({ view: 'all_unpaid', per_page: 8 }, controller.signal),
+      fetchTables({ per_page: 50 }, controller.signal),
+      fetchBestSellers({ period, per_page: 5 }, controller.signal),
+      fetchPurchaseRequests({ status: 'pending', per_page: 4 }, controller.signal),
+    ])
+      .then((results) => {
+        if (controller.signal.aborted) return
+
+        let failedCount = 0
+        let canceled = false
+
+        const [salesRes, checkoutRes, tablesRes, bestRes, prRes] = results
+
+        if (salesRes.status === 'fulfilled') setSalesReport(salesRes.value)
+        else if (isRequestCanceled(salesRes.reason)) canceled = true
+        else failedCount++
+
+        if (checkoutRes.status === 'fulfilled') setCheckout(checkoutRes.value)
+        else if (isRequestCanceled(checkoutRes.reason)) canceled = true
+        else failedCount++
+
+        if (tablesRes.status === 'fulfilled') setTables(tablesRes.value.data)
+        else if (isRequestCanceled(tablesRes.reason)) canceled = true
+        else failedCount++
+
+        if (bestRes.status === 'fulfilled') setBestSellers(bestRes.value.data)
+        else if (isRequestCanceled(bestRes.reason)) canceled = true
+        else failedCount++
+
+        if (prRes.status === 'fulfilled') setPurchaseRequests(prRes.value)
+        else if (isRequestCanceled(prRes.reason)) canceled = true
+        else failedCount++
+
+        if (!canceled && failedCount > 0) {
+          setErrorMessage(
+            failedCount === results.length
+              ? 'Gagal memuat data dashboard. Periksa koneksi backend lalu coba lagi.'
+              : 'Sebagian data tidak dapat dimuat dari server.',
+          )
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false)
+        }
+      })
+
+    return () => controller.abort()
+  }, [period, refreshTick])
+
+  const filteredUnpaidOrders = useMemo(() => {
+    const rows = checkout?.data ?? []
+    if (unpaidFilter === 'served') return rows.filter((row) => row.status === 'served')
+    if (unpaidFilter === 'processing') return rows.filter((row) => row.status !== 'served')
+    return rows
+  }, [checkout, unpaidFilter])
+
+  const occupiedTablesCount = useMemo(
+    () => tables.filter((table) => table.display_status === 'occupied').length,
+    [tables],
+  )
+  const totalTablesCount = tables.length
+  const occupancyPct =
+    totalTablesCount > 0 ? Math.round((occupiedTablesCount / totalTablesCount) * 100) : 0
+
+  const topQuantity = bestSellers[0]?.total_quantity ?? 0
+  const salesDelta = salesReport?.summary.net_sales_change_percent ?? null
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Ringkasan operasional"
+        subtitle="Pantau penjualan, pesanan aktif, okupansi meja, dan pengajuan pembelian."
+        actions={
+          <>
+            <div
+              role="group"
+              aria-label="Filter periode"
+              className="inline-flex items-center rounded-lg border border-border bg-card p-1"
+            >
+              {PERIOD_OPTIONS.map((option) => {
+                const active = option.id === period
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    onClick={() => setPeriod(option.id)}
+                    aria-pressed={active}
+                    className={
+                      active
+                        ? 'cursor-pointer rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground transition-colors'
+                        : 'cursor-pointer rounded-md px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground'
+                    }
+                  >
+                    {option.label}
+                  </button>
+                )
+              })}
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={loading}
+              onClick={triggerRefresh}
+              className="h-8 cursor-pointer gap-1.5 rounded-lg border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-secondary"
+            >
+              <span className={loading ? 'inline-flex animate-spin' : 'inline-flex'}>
+                <RefreshCw className="size-3.5" aria-hidden="true" />
+              </span>
+              <span>Muat ulang</span>
+            </Button>
+          </>
+        }
+      />
+
+      {errorMessage ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-status-error-bg px-4 py-3 text-sm text-destructive"
+        >
+          <div className="flex items-center gap-2">
+            {alertIcon}
+            <span>{errorMessage}</span>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={triggerRefresh}
+            className="h-7 cursor-pointer rounded-md border-destructive/30 bg-card px-2.5 text-xs font-medium text-destructive hover:bg-status-error-bg"
+          >
+            Coba lagi
+          </Button>
+        </div>
+      ) : null}
+
+      {/* 4-column metric ledger */}
+      <section
+        aria-label="Metrik utama"
+        className="grid divide-y divide-border overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4"
+      >
+        <div className="p-5">
+          <p className="text-xs font-medium text-muted-foreground">Penjualan bersih</p>
+          {loading && !salesReport ? (
+            <Skeleton className="mt-2.5 h-8 w-32" />
+          ) : (
+            <p className="mt-1.5 text-2xl font-semibold tabular-nums tracking-[-0.02em] text-foreground">
+              {formatRupiah(salesReport?.summary.net_sales ?? 0)}
+            </p>
+          )}
+          <div className="mt-2 flex items-center gap-2 text-xs text-ink-muted">
+            <span className="tabular-nums">
+              {formatNumber(salesReport?.summary.total_transactions ?? 0)} transaksi
+            </span>
+            {salesDelta !== null ? (
+              <span
+                className={
+                  salesDelta >= 0
+                    ? 'inline-flex items-center gap-0.5 font-medium tabular-nums text-status-success'
+                    : 'inline-flex items-center gap-0.5 font-medium tabular-nums text-destructive'
+                }
+              >
+                {salesDelta >= 0 ? trendUpIcon : trendDownIcon}
+                {salesDelta >= 0 ? '+' : ''}
+                {salesDelta}%
+              </span>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="p-5">
+          <p className="text-xs font-medium text-muted-foreground">Pesanan belum lunas</p>
+          {loading && !checkout ? (
+            <Skeleton className="mt-2.5 h-8 w-20" />
+          ) : (
+            <p className="mt-1.5 text-2xl font-semibold tabular-nums tracking-[-0.02em] text-foreground">
+              {formatNumber(checkout?.summary.all_unpaid.count ?? 0)}
+            </p>
+          )}
+          <p className="mt-2 text-xs tabular-nums text-ink-muted">
+            Estimasi {formatRupiah(checkout?.summary.all_unpaid.preview_total ?? 0)}
+          </p>
+        </div>
+
+        <div className="p-5">
+          <p className="text-xs font-medium text-muted-foreground">Okupansi meja</p>
+          {loading && tables.length === 0 ? (
+            <Skeleton className="mt-2.5 h-8 w-20" />
+          ) : (
+            <p className="mt-1.5 text-2xl font-semibold tabular-nums tracking-[-0.02em] text-foreground">
+              {occupiedTablesCount} / {totalTablesCount}
+            </p>
+          )}
+          <div className="mt-2 flex items-center gap-2">
+            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-secondary">
+              <div
+                className="h-full rounded-full bg-primary transition-[width] duration-200"
+                style={{ width: `${occupancyPct}%` }}
+              />
+            </div>
+            <span className="text-xs font-medium tabular-nums text-ink-muted">{occupancyPct}%</span>
+          </div>
+        </div>
+
+        <div className="p-5">
+          <p className="text-xs font-medium text-muted-foreground">Purchase request</p>
+          {loading && !purchaseRequests ? (
+            <Skeleton className="mt-2.5 h-8 w-16" />
+          ) : (
+            <p className="mt-1.5 text-2xl font-semibold tabular-nums tracking-[-0.02em] text-foreground">
+              {formatNumber(purchaseRequests?.summary.pending_count ?? 0)} menunggu
+            </p>
+          )}
+          <p className="mt-2 text-xs tabular-nums text-ink-muted">
+            Estimasi {formatRupiah(purchaseRequests?.summary.pending_estimated_total ?? 0)}
+          </p>
+        </div>
+      </section>
+
+      {/* Asymmetrical 8 : 4 operational workspace */}
+      <div className="grid gap-6 lg:grid-cols-12">
+        {/* Left 8 cols */}
+        <div className="space-y-6 lg:col-span-8">
+          {/* Active unpaid orders table */}
+          <section className="overflow-hidden rounded-lg border border-border bg-card">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
+              <div className="flex items-center gap-2.5">
+                <h2 className="text-sm font-semibold text-foreground">Pesanan aktif belum lunas</h2>
+                <span className="rounded-full bg-secondary px-2 py-0.5 text-xs font-medium tabular-nums text-muted-foreground">
+                  {filteredUnpaidOrders.length}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="inline-flex rounded-md border border-border bg-background p-0.5 text-xs">
+                  {(
+                    [
+                      { id: 'all', label: 'Semua' },
+                      { id: 'served', label: 'Siap bayar' },
+                      { id: 'processing', label: 'Diproses' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setUnpaidFilter(item.id)}
+                      className={
+                        unpaidFilter === item.id
+                          ? 'cursor-pointer rounded-sm bg-card px-2.5 py-1 font-medium text-foreground'
+                          : 'cursor-pointer rounded-sm px-2.5 py-1 text-muted-foreground hover:text-foreground'
+                      }
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+                <Link
+                  to="/orders"
+                  className="text-xs font-medium text-primary hover:underline"
+                >
+                  Lihat semua
+                </Link>
+              </div>
+            </div>
+
+            {loading && !checkout ? (
+              <div className="space-y-3 p-5">
+                <Skeleton className="h-9 w-full" />
+                <Skeleton className="h-9 w-full" />
+                <Skeleton className="h-9 w-full" />
+              </div>
+            ) : filteredUnpaidOrders.length === 0 ? (
+              <div className="px-5 py-10 text-center">
+                <p className="text-sm font-medium text-foreground">Tidak ada pesanan aktif</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Semua pesanan pada filter ini sudah diselesaikan atau belum ada pesanan masuk.
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-border bg-secondary/45 text-xs font-medium text-muted-foreground">
+                    <tr>
+                      <th className="px-5 py-2.5">No. Order</th>
+                      <th className="px-4 py-2.5">Meja / Tipe</th>
+                      <th className="px-4 py-2.5">Status</th>
+                      <th className="px-4 py-2.5 text-right">Estimasi</th>
+                      <th className="px-5 py-2.5 text-right">Masuk</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {filteredUnpaidOrders.map((order) => {
+                      const statusMeta = ORDER_STATUS_META[order.status] ?? {
+                        label: order.status,
+                        variant: 'neutral' as StatusBadgeVariant,
+                      }
+                      return (
+                        <tr key={order.id} className="transition-colors hover:bg-secondary/35">
+                          <td className="px-5 py-3 font-medium tabular-nums text-foreground">
+                            {order.order_number}
+                          </td>
+                          <td className="px-4 py-3 text-muted-foreground">
+                            {order.table ? `Meja ${order.table.number}` : 'Takeaway'}
+                            {order.customer_name ? ` (${order.customer_name})` : ''}
+                          </td>
+                          <td className="px-4 py-3">
+                            <StatusBadge variant={statusMeta.variant} label={statusMeta.label} />
+                          </td>
+                          <td className="px-4 py-3 text-right font-medium tabular-nums text-foreground">
+                            {formatRupiah(order.bill_preview.total)}
+                          </td>
+                          <td className="px-5 py-3 text-right text-xs tabular-nums text-ink-muted">
+                            {formatShortTime(order.created_at)}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          {/* Recent completed transactions */}
+          <section className="overflow-hidden rounded-lg border border-border bg-card">
+            <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-foreground">Transaksi terbaru</h2>
+              <Link
+                to="/sales-reports"
+                className="text-xs font-medium text-primary hover:underline"
+              >
+                Laporan lengkap
+              </Link>
+            </div>
+
+            {loading && !salesReport ? (
+              <div className="space-y-3 p-5">
+                <Skeleton className="h-9 w-full" />
+                <Skeleton className="h-9 w-full" />
+                <Skeleton className="h-9 w-full" />
+              </div>
+            ) : !salesReport || salesReport.data.length === 0 ? (
+              <div className="px-5 py-10 text-center">
+                <p className="text-sm font-medium text-foreground">
+                  Belum ada transaksi pada periode ini
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Ubah filter periode di atas atau tunggu transaksi pembayaran selesai.
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-border bg-secondary/45 text-xs font-medium text-muted-foreground">
+                    <tr>
+                      <th className="px-5 py-2.5">No. Order</th>
+                      <th className="px-4 py-2.5">Metode</th>
+                      <th className="px-4 py-2.5">Kasir</th>
+                      <th className="px-4 py-2.5 text-right">Total</th>
+                      <th className="px-5 py-2.5 text-right">Selesai</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {salesReport.data.map((row) => (
+                      <tr key={row.id} className="transition-colors hover:bg-secondary/35">
+                        <td className="px-5 py-3 font-medium tabular-nums text-foreground">
+                          {row.order_number}
+                        </td>
+                        <td className="px-4 py-3">
+                          <StatusBadge
+                            variant={row.payment_method_type === 'qris' ? 'brand' : 'neutral'}
+                            label={row.payment_method_name ?? 'Tunai'}
+                          />
+                        </td>
+                        <td className="px-4 py-3 text-muted-foreground">
+                          {row.cashier?.name ?? '—'}
+                        </td>
+                        <td className="px-4 py-3 text-right font-medium tabular-nums text-foreground">
+                          {formatRupiah(row.total)}
+                        </td>
+                        <td className="px-5 py-3 text-right text-xs tabular-nums text-ink-muted">
+                          {formatShortDateTime(row.completed_at)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* Right 4 cols */}
+        <div className="space-y-6 lg:col-span-4">
+          {/* Floor table grid */}
+          <section className="overflow-hidden rounded-lg border border-border bg-card">
+            <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-foreground">Meja lantai</h2>
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {occupiedTablesCount}/{totalTablesCount} terisi
+              </span>
+            </div>
+            {loading && tables.length === 0 ? (
+              <div className="grid grid-cols-2 gap-2.5 p-4">
+                <Skeleton className="h-16 w-full" />
+                <Skeleton className="h-16 w-full" />
+                <Skeleton className="h-16 w-full" />
+                <Skeleton className="h-16 w-full" />
+              </div>
+            ) : tables.length === 0 ? (
+              <p className="p-5 text-sm text-muted-foreground">Belum ada meja aktif terdaftar.</p>
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5 p-4">
+                {tables.map((table) => {
+                  const meta = TABLE_STATUS_META[table.status]
+                  return (
+                    <div
+                      key={table.id}
+                      className="flex flex-col justify-between gap-2 rounded-md border border-border bg-background/60 p-3"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-sm font-semibold tabular-nums text-foreground">
+                          Meja {table.number}
+                        </span>
+                        <span className="text-[11px] tabular-nums text-ink-muted">
+                          {table.capacity} kursi
+                        </span>
+                      </div>
+                      <StatusBadge variant={meta.variant} label={meta.label} />
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Best sellers */}
+          <section className="overflow-hidden rounded-lg border border-border bg-card">
+            <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-foreground">Menu terlaris</h2>
+              <Link
+                to="/sales-reports?tab=best-sellers"
+                className="text-xs font-medium text-primary hover:underline"
+              >
+                Detail
+              </Link>
+            </div>
+            {loading && bestSellers.length === 0 ? (
+              <div className="space-y-3 p-5">
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+              </div>
+            ) : bestSellers.length === 0 ? (
+              <p className="p-5 text-sm text-muted-foreground">
+                Belum ada data penjualan menu pada periode ini.
+              </p>
+            ) : (
+              <div className="divide-y divide-border">
+                {bestSellers.map((item) => {
+                  const ratio =
+                    topQuantity > 0 ? Math.round((item.total_quantity / topQuantity) * 100) : 0
+                  return (
+                    <div key={item.rank} className="space-y-1.5 px-5 py-3.5">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="truncate text-sm font-medium text-foreground">
+                          {item.product?.name ?? 'Produk'}
+                        </p>
+                        <span className="shrink-0 text-xs font-semibold tabular-nums text-foreground">
+                          {formatNumber(item.total_quantity)} porsi
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
+                        <div
+                          className="h-full rounded-full bg-primary"
+                          style={{ width: `${ratio}%` }}
+                        />
+                      </div>
+                      <p className="text-xs tabular-nums text-ink-muted">
+                        {formatRupiah(item.total_revenue)}
+                      </p>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Pending purchase requests */}
+          <section className="overflow-hidden rounded-lg border border-border bg-card">
+            <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-foreground">Pengajuan menunggu</h2>
+              <Link
+                to="/purchase-requests"
+                className="text-xs font-medium text-primary hover:underline"
+              >
+                Tinjau
+              </Link>
+            </div>
+            {loading && !purchaseRequests ? (
+              <div className="space-y-3 p-5">
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+              </div>
+            ) : !purchaseRequests || purchaseRequests.data.length === 0 ? (
+              <p className="p-5 text-sm text-muted-foreground">
+                Tidak ada purchase request yang menunggu persetujuan.
+              </p>
+            ) : (
+              <div className="divide-y divide-border">
+                {purchaseRequests.data.map((pr) => (
+                  <div
+                    key={pr.id}
+                    className="flex items-center justify-between gap-3 px-5 py-3.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium tabular-nums text-foreground">
+                        {pr.request_number}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {pr.requester?.name ?? 'Gudang'} ({pr.items_count} item)
+                      </p>
+                    </div>
+                    <span className="shrink-0 text-xs font-semibold tabular-nums text-foreground">
+                      {formatRupiah(pr.estimated_total)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
+  )
+}
