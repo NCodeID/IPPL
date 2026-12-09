@@ -116,15 +116,25 @@ export interface FinanceTransactionsResponse {
 
 export interface PaymentHistoryRow {
   id: number
-  order_id: number
-  order_number?: string
-  payment_reference: string
-  status: string
+  reference: string
+  status: 'pending' | 'success' | 'failed' | 'expired'
   amount: number
-  method_type?: string | null
-  method_name?: string | null
-  paid_at: string | null
+  method: {
+    id: number
+    name: string
+    type: string
+    is_active: boolean
+  }
+  order: {
+    id: number
+    order_number: string
+    status: string
+    order_type: 'dine_in' | 'takeaway'
+  }
+  cashier: { id: number; name: string } | null
   created_at: string | null
+  paid_at: string | null
+  integrity: 'CONSISTENT' | 'CONFLICT' | 'NOT_SETTLED'
 }
 
 export interface PaymentHistoryResponse {
@@ -171,8 +181,10 @@ export interface CheckoutOrderItem {
   bill_preview: {
     subtotal: number
     discount: number
-    service_charge?: number
+    service_charge: number
+    service_rate?: number
     tax: number
+    tax_rate?: number
     total: number
   }
   payment_in_progress: boolean
@@ -259,15 +271,18 @@ export interface KitchenOrdersResponse {
 export interface OrderMonitorRow {
   id: number
   order_number: string
-  customer_name: string | null
-  order_type: 'dine_in' | 'takeaway'
+  table_number: number | null
+  customer_name: string
   status: string
-  table: { id: number; number: number } | null
+  items_count: number
   created_at: string | null
-  total?: number
 }
 
 export interface OrderMonitorResponse {
+  counts: {
+    total: number
+    by_status: Record<string, number>
+  }
   data: OrderMonitorRow[]
   meta?: PaginationMeta
 }
@@ -318,7 +333,15 @@ export async function fetchFinanceTransactions(
 }
 
 export async function fetchPaymentHistory(
-  params: { per_page?: number },
+  params: {
+    status?: 'pending' | 'success' | 'failed' | 'expired'
+    method?: 'cash' | 'qris' | 'transfer' | 'card'
+    order_id?: number
+    date_from?: string
+    date_to?: string
+    page?: number
+    per_page?: number
+  },
   signal?: AbortSignal,
 ): Promise<PaymentHistoryResponse> {
   const { data } = await http.get<PaymentHistoryResponse>('/api/payments/history', {

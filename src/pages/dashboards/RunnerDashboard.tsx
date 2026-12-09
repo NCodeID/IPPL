@@ -250,7 +250,7 @@ export default function RunnerDashboard() {
                           {order.order_number}
                         </td>
                         <td className="px-4 py-3 text-muted-foreground">
-                          {order.table ? `Meja ${order.table.number}` : 'Takeaway'}
+                          {order.table_number != null ? `Meja ${order.table_number}` : 'Takeaway'}
                           {order.customer_name ? ` — ${order.customer_name}` : ''}
                         </td>
                         <td className="px-4 py-3">
