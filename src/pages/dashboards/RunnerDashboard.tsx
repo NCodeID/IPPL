@@ -15,6 +15,7 @@ import {
   type TableItem,
 } from '@/lib/dashboardApi'
 import { formatShortTime } from '@/lib/format'
+import { extractApiErrorMessage, serveOrder } from '@/lib/kasirApi'
 
 const RUNNER_TABS: readonly WorkspaceTabItem[] = [
   { id: 'tables', label: 'Denah & Status Meja' },
@@ -50,10 +51,31 @@ export default function RunnerDashboard() {
 
   const [tables, setTables] = useState<TableItem[]>([])
   const [orders, setOrders] = useState<OrderMonitorRow[]>([])
+  const [servingId, setServingId] = useState<number | null>(null)
+  const [servedNotice, setServedNotice] = useState<string | null>(null)
 
   const triggerRefresh = useCallback(() => {
     setRefreshTick((prev) => prev + 1)
   }, [])
+
+  const handleServe = useCallback(
+    async (order: OrderMonitorRow) => {
+      if (servingId !== null) return
+      setServingId(order.id)
+      setErrorMessage(null)
+      setServedNotice(null)
+      try {
+        await serveOrder(order.id)
+        setServedNotice(`Pesanan ${order.order_number} ditandai sudah disajikan.`)
+        triggerRefresh()
+      } catch (err) {
+        setErrorMessage(extractApiErrorMessage(err, 'Gagal menandai pesanan disajikan.'))
+      } finally {
+        setServingId(null)
+      }
+    },
+    [servingId, triggerRefresh],
+  )
 
   useEffect(() => {
     const controller = new AbortController()
@@ -218,6 +240,11 @@ export default function RunnerDashboard() {
           <div className="border-b border-border px-5 py-3.5">
             <h2 className="text-sm font-semibold text-foreground">Antrean pesanan aktif</h2>
           </div>
+          {servedNotice ? (
+            <div className="border-b border-border bg-status-success-bg px-5 py-2.5 text-xs font-medium text-status-success">
+              {servedNotice}
+            </div>
+          ) : null}
           {loading && orders.length === 0 ? (
             <div className="space-y-3 p-5">
               <Skeleton className="h-10 w-full" />
@@ -236,6 +263,7 @@ export default function RunnerDashboard() {
                     <th className="px-4 py-2.5">Meja / Tipe</th>
                     <th className="px-4 py-2.5">Status</th>
                     <th className="px-5 py-2.5 text-right">Masuk</th>
+                    <th className="px-5 py-2.5 text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -258,6 +286,21 @@ export default function RunnerDashboard() {
                         </td>
                         <td className="px-5 py-3 text-right text-xs tabular-nums text-ink-muted">
                           {formatShortTime(order.created_at)}
+                        </td>
+                        <td className="px-5 py-3 text-right">
+                          {order.status === 'ready' ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={servingId === order.id}
+                              onClick={() => void handleServe(order)}
+                              className="h-7 cursor-pointer rounded bg-primary px-2.5 text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
+                            >
+                              {servingId === order.id ? 'Menyajikan...' : 'Sajikan'}
+                            </Button>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">—</span>
+                          )}
                         </td>
                       </tr>
                     )
