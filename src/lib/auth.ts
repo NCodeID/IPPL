@@ -62,6 +62,7 @@ export async function loginRequest(email: string, password: string): Promise<Log
 
 export async function logoutRequest(): Promise<void> {
   try {
+    await ensureCsrfCookie(true)
     await http.post('/api/logout')
   } finally {
     inflightCsrfPromise = null

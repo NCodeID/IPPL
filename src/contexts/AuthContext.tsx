@@ -15,6 +15,7 @@ import {
   logoutRequest,
   type AuthUser,
 } from '@/lib/auth'
+import { setUnauthorizedHandler } from '@/lib/http'
 
 interface AuthContextValue {
   user: AuthUser | null
@@ -28,6 +29,11 @@ const AuthContext = createContext<AuthContextValue | null>(null)
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => setUser(null))
+    return () => setUnauthorizedHandler(null)
+  }, [])
 
   useEffect(() => {
     let active = true

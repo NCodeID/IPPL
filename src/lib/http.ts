@@ -1,6 +1,15 @@
-import axios from 'axios'
+import axios, { isAxiosError } from 'axios'
 
 const XSRF_TOKEN_REGEX = /(?:^|;\s*)XSRF-TOKEN=([^;]+)/
+
+const AUTH_ENDPOINTS = ['/api/login', '/api/user', '/api/sanctum/csrf-cookie']
+
+type UnauthorizedHandler = () => void
+let unauthorizedHandler: UnauthorizedHandler | null = null
+
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
+  unauthorizedHandler = handler
+}
 
 export function hasXsrfCookie(): boolean {
   if (typeof document === 'undefined') return false
@@ -23,3 +32,20 @@ http.interceptors.request.use((config) => {
   }
   return config
 })
+
+// On an expired/invalid session (401) or CSRF token (419) outside the auth
+// bootstrap endpoints, notify the app so it can return to the login screen.
+http.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (isAxiosError(error)) {
+      const status = error.response?.status
+      const url = error.config?.url ?? ''
+      const isAuthEndpoint = AUTH_ENDPOINTS.some((path) => url.includes(path))
+      if ((status === 401 || status === 419) && !isAuthEndpoint) {
+        unauthorizedHandler?.()
+      }
+    }
+    return Promise.reject(error)
+  },
+)
