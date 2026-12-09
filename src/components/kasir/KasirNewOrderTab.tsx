@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import AlertTriangle from 'lucide-react/icons/alert-triangle'
 import CheckCircle2 from 'lucide-react/icons/check-circle-2'
 import Minus from 'lucide-react/icons/minus'
@@ -25,6 +25,7 @@ import {
   type CatalogProduct,
   type CreateOrderPayload,
 } from '@/lib/kasirApi'
+import { MAX_CART_QUANTITY, orderFormSchema } from '@/schemas/kasir'
 
 interface KasirNewOrderTabProps {
   preselectedTable: TableItem | null
@@ -61,6 +62,118 @@ const searchIcon = <Search className="size-4 text-muted-foreground" aria-hidden=
 const plusIcon = <Plus className="size-3.5" aria-hidden="true" />
 const minusIcon = <Minus className="size-3.5" aria-hidden="true" />
 const trashIcon = <Trash2 className="size-3.5" aria-hidden="true" />
+
+interface ProductCardProps {
+  product: CatalogProduct
+  qty: number
+  onAdd: (product: CatalogProduct) => void
+  onIncrement: (productId: number) => void
+  onDecrement: (productId: number) => void
+}
+
+const ProductCard = memo(function ProductCard({
+  product,
+  qty,
+  onAdd,
+  onIncrement,
+  onDecrement,
+}: ProductCardProps) {
+  const disabledReason = !product.is_orderable
+    ? (UNAVAILABLE_REASON_LABEL[product.unavailable_reason ?? ''] ?? 'Tidak tersedia')
+    : null
+
+  return (
+    <div
+      className={
+        product.is_orderable
+          ? 'flex flex-col justify-between rounded-lg border border-border bg-card p-3.5 transition-colors hover:border-brand-accent/50'
+          : 'flex flex-col justify-between rounded-lg border border-border bg-secondary/35 p-3.5 opacity-75'
+      }
+    >
+      <div>
+        <div className="flex items-start justify-between gap-2">
+          <p className="text-sm font-semibold text-foreground">{product.name}</p>
+          {product.category.name ? (
+            <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+              {product.category.name}
+            </span>
+          ) : null}
+        </div>
+        <p className="mt-1 text-sm font-semibold tabular-nums text-primary">
+          {formatRupiah(product.price)}
+        </p>
+      </div>
+
+      <div className="mt-3 flex items-center justify-between gap-2">
+        {disabledReason ? (
+          <StatusBadge variant="error" label={disabledReason} />
+        ) : qty > 0 ? (
+          <div className="flex w-full items-center justify-between rounded-md border border-primary/40 bg-secondary/60 px-2 py-1">
+            <button
+              type="button"
+              onClick={() => onDecrement(product.id)}
+              aria-label={`Kurangi ${product.name}`}
+              className="inline-flex size-6 cursor-pointer items-center justify-center rounded bg-card text-foreground hover:bg-secondary"
+            >
+              {minusIcon}
+            </button>
+            <span className="text-xs font-semibold tabular-nums text-foreground">{qty}</span>
+            <button
+              type="button"
+              onClick={() => onIncrement(product.id)}
+              aria-label={`Tambah ${product.name}`}
+              className="inline-flex size-6 cursor-pointer items-center justify-center rounded bg-primary text-primary-foreground hover:bg-brand-hover"
+            >
+              {plusIcon}
+            </button>
+          </div>
+        ) : (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => onAdd(product)}
+            className="h-8 w-full cursor-pointer gap-1 rounded-md border-border bg-card text-xs font-medium text-foreground hover:bg-secondary"
+          >
+            {plusIcon}
+            <span>Tambah</span>
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+})
+
+interface CartItemRowProps {
+  item: CartItem
+  onRemove: (productId: number) => void
+}
+
+const CartItemRow = memo(function CartItemRow({ item, onRemove }: CartItemRowProps) {
+  return (
+    <li className="flex items-center justify-between gap-2 rounded-md border border-border bg-secondary/25 px-3 py-2 text-xs">
+      <div className="min-w-0">
+        <p className="truncate font-medium text-foreground">{item.product.name}</p>
+        <p className="tabular-nums text-muted-foreground">
+          {item.quantity} × {formatRupiah(item.product.price)}
+        </p>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <span className="font-semibold tabular-nums text-foreground">
+          {formatRupiah(item.product.price * item.quantity)}
+        </span>
+        <button
+          type="button"
+          onClick={() => onRemove(item.product.id)}
+          aria-label={`Hapus ${item.product.name}`}
+          className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-status-error-bg hover:text-destructive"
+        >
+          {trashIcon}
+        </button>
+      </div>
+    </li>
+  )
+})
 
 export function KasirNewOrderTab({
   preselectedTable,
@@ -291,33 +404,49 @@ export function KasirNewOrderTab({
     return map
   }, [cart])
 
-  const addToCart = (product: CatalogProduct) => {
+  const addToCart = useCallback((product: CatalogProduct) => {
     if (!product.is_orderable) return
     setCreatedOrderNumber(null)
     setCart((prev) => {
       const existing = prev.find((item) => item.product.id === product.id)
       if (existing) {
         return prev.map((item) =>
-          item.product.id === product.id ? { ...item, quantity: item.quantity + 1 } : item,
+          item.product.id === product.id
+            ? { ...item, quantity: Math.min(item.quantity + 1, MAX_CART_QUANTITY) }
+            : item,
         )
       }
       return [...prev, { product, quantity: 1 }]
     })
-  }
+  }, [])
 
-  const updateCartQty = (productId: number, delta: number) => {
+  const updateCartQty = useCallback((productId: number, delta: number) => {
     setCart((prev) =>
       prev
         .map((item) =>
-          item.product.id === productId ? { ...item, quantity: item.quantity + delta } : item,
+          item.product.id === productId
+            ? {
+                ...item,
+                quantity: Math.min(Math.max(item.quantity + delta, 0), MAX_CART_QUANTITY),
+              }
+            : item,
         )
         .filter((item) => item.quantity > 0),
     )
-  }
+  }, [])
 
-  const removeFromCart = (productId: number) => {
+  const removeFromCart = useCallback((productId: number) => {
     setCart((prev) => prev.filter((item) => item.product.id !== productId))
-  }
+  }, [])
+
+  const handleIncrement = useCallback(
+    (productId: number) => updateCartQty(productId, 1),
+    [updateCartQty],
+  )
+  const handleDecrement = useCallback(
+    (productId: number) => updateCartQty(productId, -1),
+    [updateCartQty],
+  )
 
   const cartSubtotal = useMemo(
     () => cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0),
@@ -329,13 +458,13 @@ export function KasirNewOrderTab({
     event.preventDefault()
     if (submitting) return
 
-    const trimmedName = customerName.trim()
-    if (!trimmedName) {
-      setSubmitError('Nama pelanggan wajib diisi.')
-      return
-    }
-    if (cart.length === 0) {
-      setSubmitError('Pilih minimal 1 menu terlebih dahulu.')
+    const parsed = orderFormSchema.safeParse({
+      customerName,
+      note,
+      items: cart.map((item) => ({ productId: item.product.id, quantity: item.quantity })),
+    })
+    if (!parsed.success) {
+      setSubmitError(parsed.error.issues[0]?.message ?? 'Data pesanan tidak valid.')
       return
     }
     if (orderType === 'dine_in' && !activeHold) {
@@ -346,9 +475,9 @@ export function KasirNewOrderTab({
     setSubmitting(true)
     setSubmitError(null)
     try {
-      const trimmedNote = note.trim()
-      const itemsPayload = cart.map((item) => ({
-        product_id: item.product.id,
+      const form = parsed.data
+      const itemsPayload = form.items.map((item) => ({
+        product_id: item.productId,
         quantity: item.quantity,
       }))
 
@@ -356,16 +485,16 @@ export function KasirNewOrderTab({
         orderType === 'dine_in' && activeHold
           ? {
               order_type: 'dine_in',
-              customer_name: trimmedName,
+              customer_name: form.customerName,
               table_id: activeHold.tableId,
               hold_token: activeHold.holdToken,
-              ...(trimmedNote ? { note: trimmedNote } : {}),
+              ...(form.note ? { note: form.note } : {}),
               items: itemsPayload,
             }
           : {
               order_type: 'takeaway',
-              customer_name: trimmedName,
-              ...(trimmedNote ? { note: trimmedNote } : {}),
+              customer_name: form.customerName,
+              ...(form.note ? { note: form.note } : {}),
               items: itemsPayload,
             }
 
@@ -486,77 +615,16 @@ export function KasirNewOrderTab({
               </p>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2">
-                {products.map((product) => {
-                  const qty = cartQtyMap.get(product.id) ?? 0
-                  const disabledReason = !product.is_orderable
-                    ? (UNAVAILABLE_REASON_LABEL[product.unavailable_reason ?? ''] ??
-                      'Tidak tersedia')
-                    : null
-
-                  return (
-                    <div
-                      key={product.id}
-                      className={
-                        product.is_orderable
-                          ? 'flex flex-col justify-between rounded-lg border border-border bg-card p-3.5 transition-colors hover:border-brand-accent/50'
-                          : 'flex flex-col justify-between rounded-lg border border-border bg-secondary/35 p-3.5 opacity-75'
-                      }
-                    >
-                      <div>
-                        <div className="flex items-start justify-between gap-2">
-                          <p className="text-sm font-semibold text-foreground">{product.name}</p>
-                          {product.category.name ? (
-                            <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                              {product.category.name}
-                            </span>
-                          ) : null}
-                        </div>
-                        <p className="mt-1 text-sm font-semibold tabular-nums text-primary">
-                          {formatRupiah(product.price)}
-                        </p>
-                      </div>
-
-                      <div className="mt-3 flex items-center justify-between gap-2">
-                        {disabledReason ? (
-                          <StatusBadge variant="error" label={disabledReason} />
-                        ) : qty > 0 ? (
-                          <div className="flex w-full items-center justify-between rounded-md border border-primary/40 bg-secondary/60 px-2 py-1">
-                            <button
-                              type="button"
-                              onClick={() => updateCartQty(product.id, -1)}
-                              aria-label={`Kurangi ${product.name}`}
-                              className="inline-flex size-6 cursor-pointer items-center justify-center rounded bg-card text-foreground hover:bg-secondary"
-                            >
-                              {minusIcon}
-                            </button>
-                            <span className="text-xs font-semibold tabular-nums text-foreground">
-                              {qty}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => updateCartQty(product.id, 1)}
-                              aria-label={`Tambah ${product.name}`}
-                              className="inline-flex size-6 cursor-pointer items-center justify-center rounded bg-primary text-primary-foreground hover:bg-brand-hover"
-                            >
-                              {plusIcon}
-                            </button>
-                          </div>
-                        ) : (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => addToCart(product)}
-                            className="h-8 w-full cursor-pointer gap-1 rounded-md border-border bg-card text-xs font-medium text-foreground hover:bg-secondary"
-                          >
-                            {plusIcon}
-                            <span>Tambah</span>
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  )
-                })}
+                {products.map((product) => (
+                  <ProductCard
+                    key={product.id}
+                    product={product}
+                    qty={cartQtyMap.get(product.id) ?? 0}
+                    onAdd={addToCart}
+                    onIncrement={handleIncrement}
+                    onDecrement={handleDecrement}
+                  />
+                ))}
               </div>
             )}
           </div>
@@ -681,6 +749,7 @@ export function KasirNewOrderTab({
                     }}
                     placeholder="cth. Budi"
                     className="h-9 bg-card text-sm"
+                    maxLength={80}
                     required
                   />
                 </div>
@@ -694,6 +763,7 @@ export function KasirNewOrderTab({
                     onChange={(event) => setNote(event.target.value)}
                     placeholder="cth. Tidak pedas"
                     className="h-9 bg-card text-sm"
+                    maxLength={500}
                   />
                 </div>
               </div>
@@ -710,32 +780,7 @@ export function KasirNewOrderTab({
                 ) : (
                   <ul className="max-h-44 space-y-2 overflow-y-auto pr-1">
                     {cart.map((item) => (
-                      <li
-                        key={item.product.id}
-                        className="flex items-center justify-between gap-2 rounded-md border border-border bg-secondary/25 px-3 py-2 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate font-medium text-foreground">
-                            {item.product.name}
-                          </p>
-                          <p className="tabular-nums text-muted-foreground">
-                            {item.quantity} × {formatRupiah(item.product.price)}
-                          </p>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-2">
-                          <span className="font-semibold tabular-nums text-foreground">
-                            {formatRupiah(item.product.price * item.quantity)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => removeFromCart(item.product.id)}
-                            aria-label={`Hapus ${item.product.name}`}
-                            className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-status-error-bg hover:text-destructive"
-                          >
-                            {trashIcon}
-                          </button>
-                        </div>
-                      </li>
+                      <CartItemRow key={item.product.id} item={item} onRemove={removeFromCart} />
                     ))}
                   </ul>
                 )}
