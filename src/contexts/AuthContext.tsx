@@ -7,7 +7,14 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { getCsrfCookie, getUser, loginRequest, logoutRequest, type AuthUser } from '@/lib/auth'
+import {
+  ensureCsrfCookie,
+  getInitialUser,
+  getUser,
+  loginRequest,
+  logoutRequest,
+  type AuthUser,
+} from '@/lib/auth'
 
 interface AuthContextValue {
   user: AuthUser | null
@@ -24,12 +31,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true
-    getUser()
+    getInitialUser()
       .then((u) => {
         if (active) setUser(u)
-      })
-      .catch(() => {
-        if (active) setUser(null)
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -40,7 +44,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const login = useCallback(async (email: string, password: string) => {
-    await getCsrfCookie()
+    await ensureCsrfCookie()
     await loginRequest(email, password)
     setUser(await getUser())
   }, [])
