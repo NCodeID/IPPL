@@ -84,7 +84,7 @@ export default function KasirDashboard() {
                   aria-current={isActive ? 'page' : undefined}
                   className={
                     isActive
-                      ? 'flex w-full cursor-pointer items-center rounded-xl bg-primary px-3 py-2.5 text-left text-sm font-semibold text-primary-foreground'
+                      ? 'flex w-full cursor-pointer items-center rounded-sm bg-primary px-3 py-2.5 text-left text-sm font-semibold text-primary-foreground'
                       : 'flex w-full cursor-pointer items-center rounded-xl px-3 py-2.5 text-left text-sm font-medium text-muted-foreground hover:bg-secondary hover:text-foreground'
                   }
                 >
