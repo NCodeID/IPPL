@@ -48,7 +48,6 @@ export default function RunnerDashboard() {
   const [activeTab, setActiveTab] = useUrlTab(RUNNER_TABS)
   const [tableFilter, setTableFilter] = useState<TableFilter>('all')
   const [refreshTick, setRefreshTick] = useState(0)
-  const [autoRefresh, setAutoRefresh] = useState(true)
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [servedNotice, setServedNotice] = useState<string | null>(null)
@@ -102,16 +101,16 @@ export default function RunnerDashboard() {
     return () => controller.abort()
   }, [activeTab, refreshTick])
 
-  // 15-second live polling while viewing tables
+  // Silent 15-second live polling while viewing tables
   useEffect(() => {
-    if (!autoRefresh || activeTab !== 'tables') return
+    if (activeTab !== 'tables') return
     const timer = window.setInterval(() => {
       if (document.hidden || detailOrderId !== null || servingId !== null) return
       triggerRefresh()
     }, 15_000)
 
     return () => window.clearInterval(timer)
-  }, [autoRefresh, activeTab, detailOrderId, servingId, triggerRefresh])
+  }, [activeTab, detailOrderId, servingId, triggerRefresh])
 
   const handleServe = useCallback(
     async (order: { id: number; order_number: string }) => {
@@ -175,40 +174,19 @@ export default function RunnerDashboard() {
               </span>
             ) : null}
             {activeTab === 'tables' ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setAutoRefresh((prev) => !prev)}
-                  aria-pressed={autoRefresh}
-                  className={
-                    autoRefresh
-                      ? 'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-primary/30 bg-secondary px-2.5 text-xs font-medium text-primary'
-                      : 'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground'
-                  }
-                >
-                  <span
-                    className={
-                      autoRefresh
-                        ? 'size-2 animate-pulse rounded-full bg-status-success'
-                        : 'size-2 rounded-full bg-muted-foreground/40'
-                    }
-                  />
-                  <span>Auto 15d</span>
-                </button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={loading}
-                  onClick={triggerRefresh}
-                  className="h-8 cursor-pointer gap-1.5 rounded-lg border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-secondary"
-                >
-                  <span className={loading ? 'inline-flex animate-spin' : 'inline-flex'}>
-                    <RefreshCw className="size-3.5" aria-hidden="true" />
-                  </span>
-                  <span>Muat ulang</span>
-                </Button>
-              </>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={loading}
+                onClick={triggerRefresh}
+                className="h-8 cursor-pointer gap-1.5 rounded-lg border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-secondary"
+              >
+                <span className={loading ? 'inline-flex animate-spin' : 'inline-flex'}>
+                  <RefreshCw className="size-3.5" aria-hidden="true" />
+                </span>
+                <span>Muat ulang</span>
+              </Button>
             ) : null}
           </>
         }
@@ -318,7 +296,7 @@ export default function RunnerDashboard() {
                 return (
                   <article
                     key={table.id}
-                    className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5 shadow-sm transition-colors hover:border-brand-accent/40"
+                    className="flex flex-col gap-3 rounded-lg border border-border bg-card p-5 transition-colors hover:border-brand-accent/40"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
@@ -336,12 +314,10 @@ export default function RunnerDashboard() {
                       <div className="rounded-lg bg-secondary/50 px-3 py-2">
                         <p className="text-xs font-medium tabular-nums text-foreground">
                           {order.order_number}
-                          {order.customer_name ? ` · ${order.customer_name}` : ''}
+                          {order.customer_name ? `, ${order.customer_name}` : ''}
                         </p>
                         <p className="mt-0.5 text-[11px] text-muted-foreground">
-                          {isReady
-                            ? 'Siap antar — tandai sudah disajikan'
-                            : `Status pesanan: ${order.order_status}`}
+                          {isReady ? 'Siap diantar' : `Status: ${order.order_status}`}
                         </p>
                       </div>
                     ) : (

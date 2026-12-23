@@ -6,7 +6,6 @@ import Clock from 'lucide-react/icons/clock'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
 import Utensils from 'lucide-react/icons/utensils'
 import X from 'lucide-react/icons/x'
-import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/Skeleton'
 import { Button } from '@/components/ui/button'
 import {
@@ -38,13 +37,18 @@ function formatElapsed(seconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
 }
 
+function shortOrderCode(orderNumber: string): string {
+  const parts = orderNumber.split('-')
+  const suffix = parts[parts.length - 1]
+  return suffix ? `#${suffix}` : orderNumber
+}
+
 export default function DapurDashboard() {
   const [tickets, setTickets] = useState<KitchenOrderTicket[]>([])
   const [loading, setLoading] = useState(true)
   const [busyOrderId, setBusyOrderId] = useState<number | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [refreshTick, setRefreshTick] = useState(0)
-  const [autoRefresh, setAutoRefresh] = useState(true)
   const [nowMs, setNowMs] = useState(() => Date.now())
 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
@@ -87,15 +91,15 @@ export default function DapurDashboard() {
     return () => controller.abort()
   }, [refreshTick])
 
+  // Silent 15-second background sync
   useEffect(() => {
-    if (!autoRefresh) return
     const timer = window.setInterval(() => {
       if (document.hidden || busyOrderId !== null) return
       triggerRefresh()
     }, 15_000)
 
     return () => window.clearInterval(timer)
-  }, [autoRefresh, busyOrderId, triggerRefresh])
+  }, [busyOrderId, triggerRefresh])
 
   const pendingCount = useMemo(
     () => tickets.filter((t) => t.status === 'pending').length,
@@ -163,7 +167,7 @@ export default function DapurDashboard() {
     setErrorMessage(null)
     try {
       await acceptKitchenOrder(ticket.id)
-      toast.success(`${ticket.order_number} mulai dimasak.`)
+      toast.success(`Pesanan ${shortOrderCode(ticket.order_number)} mulai dimasak.`)
       triggerRefresh()
     } catch {
       const msg = 'Gagal menerima pesanan. Muat ulang antrean lalu coba lagi.'
@@ -186,7 +190,7 @@ export default function DapurDashboard() {
         }
         return next
       })
-      toast.success(`${ticket.order_number} siap disajikan.`)
+      toast.success(`Pesanan ${shortOrderCode(ticket.order_number)} siap disajikan.`)
       triggerRefresh()
     } catch {
       const msg = 'Gagal menandai pesanan siap. Muat ulang antrean lalu coba lagi.'
@@ -200,64 +204,23 @@ export default function DapurDashboard() {
   const clockLabel = new Date(nowMs).toLocaleTimeString('id-ID', {
     hour: '2-digit',
     minute: '2-digit',
-    second: '2-digit',
   })
 
   return (
     <div className="space-y-5">
-      <PageHeader
-        title="Antrean dapur"
-        subtitle="Pantau tiket masuk sesuai urutan, tandai porsi yang selesai, lalu kirim ke runner."
-        actions={
-          <>
-            <span className="hidden rounded-lg border border-border bg-card px-2.5 py-1 font-mono text-xs font-semibold tabular-nums text-foreground sm:inline-flex">
-              {clockLabel}
-            </span>
-            <button
-              type="button"
-              onClick={() => setAutoRefresh((prev) => !prev)}
-              aria-pressed={autoRefresh}
-              className={
-                autoRefresh
-                  ? 'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-primary/30 bg-secondary px-2.5 text-xs font-medium text-primary'
-                  : 'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground'
-              }
-            >
-              <span
-                className={
-                  autoRefresh
-                    ? 'size-2 animate-pulse rounded-full bg-status-success'
-                    : 'size-2 rounded-full bg-muted-foreground/40'
-                }
-              />
-              <span>Auto 15d</span>
-            </button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={loading}
-              onClick={triggerRefresh}
-              className="h-8 cursor-pointer gap-1.5 rounded-lg border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-secondary"
-            >
-              <span className={loading ? 'inline-flex animate-spin' : 'inline-flex'}>
-                <RefreshCw className="size-3.5" aria-hidden="true" />
-              </span>
-              <span>Muat ulang</span>
-            </Button>
-          </>
-        }
-      />
+      {/* Unified KDS Command Bar */}
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+        <div className="flex flex-wrap items-center gap-4">
+          <h1 className="text-xl font-semibold tracking-[-0.02em] text-foreground">
+            Antrean dapur
+          </h1>
 
-      {/* KDS Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-md border border-border bg-background p-0.5 text-xs">
+          <nav aria-label="Filter status antrean" className="flex items-center gap-1">
             {(
               [
-                { id: 'all', label: `Semua (${tickets.length})` },
-                { id: 'pending', label: `Baru (${pendingCount})` },
-                { id: 'cooking', label: `Dimasak (${cookingCount})` },
+                { id: 'all', label: `Semua ${tickets.length}` },
+                { id: 'pending', label: `Baru ${pendingCount}` },
+                { id: 'cooking', label: `Dimasak ${cookingCount}` },
               ] as const
             ).map((tab) => (
               <button
@@ -266,14 +229,14 @@ export default function DapurDashboard() {
                 onClick={() => setStatusFilter(tab.id)}
                 className={
                   statusFilter === tab.id
-                    ? 'cursor-pointer rounded-sm bg-primary px-2.5 py-1 font-semibold text-primary-foreground'
-                    : 'cursor-pointer rounded-sm px-2.5 py-1 font-medium text-muted-foreground hover:text-foreground'
+                    ? 'cursor-pointer rounded-md bg-primary px-2.5 py-1 text-xs font-semibold tabular-nums text-primary-foreground'
+                    : 'cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium tabular-nums text-muted-foreground hover:bg-secondary hover:text-foreground'
                 }
               >
                 {tab.label}
               </button>
             ))}
-          </div>
+          </nav>
 
           {selectedProductId !== null && selectedProductName ? (
             <button
@@ -281,35 +244,55 @@ export default function DapurDashboard() {
               onClick={() => setSelectedProductId(null)}
               className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-primary/30 bg-secondary px-2.5 py-1 text-xs font-medium text-primary hover:bg-secondary/80"
             >
-              <span>Menu: {selectedProductName}</span>
+              <span>{selectedProductName}</span>
               <X className="size-3" aria-hidden="true" />
             </button>
           ) : null}
         </div>
 
-        <div className="inline-flex rounded-md border border-border bg-background p-0.5 text-xs">
-          {(
-            [
-              { id: 'all', label: 'Semua' },
-              { id: 'dine_in', label: 'Dine-in' },
-              { id: 'takeaway', label: 'Takeaway' },
-            ] as const
-          ).map((ch) => (
-            <button
-              key={ch.id}
-              type="button"
-              onClick={() => setChannelFilter(ch.id)}
-              className={
-                channelFilter === ch.id
-                  ? 'cursor-pointer rounded-sm bg-card px-2.5 py-1 font-semibold text-foreground shadow-xs'
-                  : 'cursor-pointer rounded-sm px-2.5 py-1 font-medium text-muted-foreground hover:text-foreground'
-              }
-            >
-              {ch.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-md border border-border bg-card p-0.5 text-xs">
+            {(
+              [
+                { id: 'all', label: 'Semua' },
+                { id: 'dine_in', label: 'Dine-in' },
+                { id: 'takeaway', label: 'Takeaway' },
+              ] as const
+            ).map((ch) => (
+              <button
+                key={ch.id}
+                type="button"
+                onClick={() => setChannelFilter(ch.id)}
+                className={
+                  channelFilter === ch.id
+                    ? 'cursor-pointer rounded-sm bg-secondary px-2.5 py-1 font-semibold text-primary'
+                    : 'cursor-pointer rounded-sm px-2.5 py-1 font-medium text-muted-foreground hover:text-foreground'
+                }
+              >
+                {ch.label}
+              </button>
+            ))}
+          </div>
+
+          <span className="hidden px-1.5 text-xs font-medium tabular-nums text-muted-foreground sm:inline">
+            {clockLabel}
+          </span>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={loading}
+            onClick={triggerRefresh}
+            className="h-8 cursor-pointer gap-1.5 rounded-lg border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-secondary"
+          >
+            <span className={loading ? 'inline-flex animate-spin' : 'inline-flex'}>
+              <RefreshCw className="size-3.5" aria-hidden="true" />
+            </span>
+            <span>Muat ulang</span>
+          </Button>
         </div>
-      </div>
+      </header>
 
       {errorMessage ? (
         <div
@@ -342,15 +325,15 @@ export default function DapurDashboard() {
               <Skeleton className="h-56 w-full" />
             </div>
           ) : filteredTickets.length === 0 ? (
-            <div className="flex min-h-[340px] flex-col items-center justify-center rounded-xl border border-border bg-card p-10 text-center">
-              <div className="flex size-12 items-center justify-center rounded-full bg-secondary text-primary">
+            <div className="flex min-h-[340px] flex-col items-center justify-center rounded-lg border border-border bg-card p-10 text-center">
+              <div className="flex size-11 items-center justify-center rounded-full bg-secondary text-primary">
                 <Utensils className="size-5" aria-hidden="true" />
               </div>
               <p className="mt-3 text-base font-semibold text-foreground">
-                Dapur bersih — belum ada pesanan aktif
+                Belum ada pesanan aktif
               </p>
               <p className="mt-1 max-w-sm text-xs text-muted-foreground">
-                Pesanan baru dari kasir atau runner akan masuk otomatis setiap 15 detik.
+                Pesanan baru dari kasir atau runner muncul otomatis di sini.
               </p>
             </div>
           ) : (
@@ -367,8 +350,6 @@ export default function DapurDashboard() {
                     ? 'bg-[#B45309] text-white'
                     : 'bg-primary text-primary-foreground'
 
-                const statusLabel = isOverdue ? 'Terlambat' : isCooking ? 'Dimasak' : 'Baru'
-
                 const doneCount = isCooking
                   ? ticket.items.filter(
                       (item, idx) => checkedItems[`${ticket.id}-${item.product.id ?? idx}`],
@@ -378,37 +359,33 @@ export default function DapurDashboard() {
                 return (
                   <article
                     key={ticket.id}
-                    className="flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xs"
+                    className="flex flex-col overflow-hidden rounded-lg border border-border bg-card"
                   >
                     <header className={`${headerBg} px-4 py-3`}>
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-base font-bold tracking-tight">
                           {ticket.table ? `Meja ${ticket.table.number}` : 'Takeaway'}
                         </span>
-                        <span className="inline-flex items-center gap-1 rounded bg-black/20 px-2 py-0.5 font-mono text-xs font-bold tabular-nums">
+                        <span className="inline-flex items-center gap-1 text-sm font-semibold tabular-nums">
                           {clockIcon}
                           {formatElapsed(elapsed)}
                         </span>
                       </div>
                       <div className="mt-1 flex items-center justify-between gap-2 text-xs opacity-90">
-                        <span className="truncate tabular-nums">
-                          {ticket.order_number} · {ticket.customer_name}
-                        </span>
-                        <span className="shrink-0 rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide">
-                          {statusLabel}
+                        <span className="truncate">{ticket.customer_name}</span>
+                        <span className="shrink-0 font-medium tabular-nums">
+                          {isOverdue ? 'Terlambat ' : ''}
+                          {shortOrderCode(ticket.order_number)}
                         </span>
                       </div>
                     </header>
 
                     <div className="flex flex-1 flex-col justify-between gap-3 p-4">
                       <div className="space-y-2.5">
-                        {isCooking ? (
-                          <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                            <span>Ketuk menu selesai</span>
-                            <span className="font-semibold tabular-nums text-foreground">
-                              {doneCount}/{ticket.items.length} siap
-                            </span>
-                          </div>
+                        {isCooking && doneCount > 0 ? (
+                          <p className="text-right text-[11px] font-semibold tabular-nums text-muted-foreground">
+                            {doneCount}/{ticket.items.length} selesai
+                          </p>
                         ) : null}
 
                         <ul className="divide-y divide-border/70">
@@ -421,38 +398,38 @@ export default function DapurDashboard() {
                                   <button
                                     type="button"
                                     onClick={() => toggleItemChecked(itemKey)}
-                                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded px-1 py-0.5 text-left text-sm transition-colors hover:bg-secondary/50"
+                                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded py-0.5 text-left transition-colors hover:bg-secondary/40"
                                   >
-                                    <span className="flex min-w-0 items-center gap-2">
-                                      <CheckCircle2
-                                        className={
-                                          isChecked
-                                            ? 'size-4 shrink-0 text-status-success'
-                                            : 'size-4 shrink-0 text-muted-foreground/40'
-                                        }
-                                        aria-hidden="true"
-                                      />
+                                    <span className="flex min-w-0 items-center gap-2.5">
+                                      <span className="w-6 shrink-0 text-base font-bold tabular-nums text-primary">
+                                        {item.quantity}
+                                      </span>
                                       <span
                                         className={
                                           isChecked
-                                            ? 'truncate text-muted-foreground line-through'
-                                            : 'truncate font-medium text-foreground'
+                                            ? 'truncate text-[15px] text-muted-foreground line-through'
+                                            : 'truncate text-[15px] font-medium text-foreground'
                                         }
                                       >
                                         {item.product.name ?? 'Menu'}
                                       </span>
                                     </span>
-                                    <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-xs font-bold tabular-nums text-primary">
-                                      {item.quantity}x
-                                    </span>
+                                    <CheckCircle2
+                                      className={
+                                        isChecked
+                                          ? 'size-4 shrink-0 text-status-success'
+                                          : 'size-4 shrink-0 text-muted-foreground/35'
+                                      }
+                                      aria-hidden="true"
+                                    />
                                   </button>
                                 ) : (
-                                  <div className="flex items-center justify-between gap-2 text-sm">
-                                    <span className="truncate font-medium text-foreground">
-                                      {item.product.name ?? 'Menu'}
+                                  <div className="flex items-center gap-2.5">
+                                    <span className="w-6 shrink-0 text-base font-bold tabular-nums text-primary">
+                                      {item.quantity}
                                     </span>
-                                    <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-xs font-bold tabular-nums text-primary">
-                                      {item.quantity}x
+                                    <span className="truncate text-[15px] font-medium text-foreground">
+                                      {item.product.name ?? 'Menu'}
                                     </span>
                                   </div>
                                 )}
@@ -462,7 +439,7 @@ export default function DapurDashboard() {
                         </ul>
 
                         {ticket.note ? (
-                          <p className="rounded-md bg-status-warning-bg px-2.5 py-1.5 text-xs font-medium text-status-warning">
+                          <p className="rounded-md bg-status-warning-bg px-3 py-2 text-xs font-medium text-status-warning">
                             Catatan: {ticket.note}
                           </p>
                         ) : null}
@@ -482,10 +459,10 @@ export default function DapurDashboard() {
                         }
                       >
                         {isBusy
-                          ? 'Memproses…'
+                          ? 'Memproses...'
                           : isCooking
-                            ? 'Tandai Siap Antar'
-                            : 'Mulai Masak'}
+                            ? 'Siap disajikan'
+                            : 'Mulai masak'}
                       </Button>
                     </div>
                   </article>
@@ -495,11 +472,11 @@ export default function DapurDashboard() {
           )}
         </section>
 
-        {/* Right Rail: All-Day Prep Count (Rekap Menu) */}
-        <aside className="overflow-hidden rounded-xl border border-border bg-card lg:sticky lg:top-6 lg:col-span-3">
+        {/* Right Rail: Rekap Menu */}
+        <aside className="overflow-hidden rounded-lg border border-border bg-card lg:sticky lg:top-6 lg:col-span-3">
           <div className="flex items-center justify-between border-b border-border bg-secondary/45 px-4 py-3">
             <h2 className="text-sm font-semibold text-foreground">Rekap menu</h2>
-            <span className="rounded-full bg-card px-2 py-0.5 text-xs font-semibold tabular-nums text-primary">
+            <span className="text-xs font-medium tabular-nums text-muted-foreground">
               {totalPortions} porsi
             </span>
           </div>
@@ -528,13 +505,13 @@ export default function DapurDashboard() {
                     }
                   >
                     <div className="min-w-0">
-                      <p className="truncate text-xs font-semibold text-foreground">{item.name}</p>
+                      <p className="truncate text-sm font-medium text-foreground">{item.name}</p>
                       <p className="text-[11px] tabular-nums text-muted-foreground">
-                        {item.pendingQty} baru · {item.cookingQty} dimasak
+                        {item.pendingQty} baru, {item.cookingQty} dimasak
                       </p>
                     </div>
-                    <span className="shrink-0 rounded-md bg-primary/10 px-2 py-0.5 text-xs font-bold tabular-nums text-primary">
-                      {item.totalQty}x
+                    <span className="shrink-0 text-base font-bold tabular-nums text-primary">
+                      {item.totalQty}
                     </span>
                   </button>
                 )
