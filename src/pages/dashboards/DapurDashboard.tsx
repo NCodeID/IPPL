@@ -23,6 +23,8 @@ export default function DapurDashboard() {
   const [busyOrderId, setBusyOrderId] = useState<number | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [refreshTick, setRefreshTick] = useState(0)
+  const [autoRefresh, setAutoRefresh] = useState(true)
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null)
 
   const triggerRefresh = useCallback(() => {
     setRefreshTick((prev) => prev + 1)
@@ -37,6 +39,7 @@ export default function DapurDashboard() {
       .then((res) => {
         if (!controller.signal.aborted) {
           setTickets(res.data)
+          setLastUpdatedAt(new Date())
         }
       })
       .catch((err) => {
@@ -50,6 +53,16 @@ export default function DapurDashboard() {
 
     return () => controller.abort()
   }, [refreshTick])
+
+  useEffect(() => {
+    if (!autoRefresh) return
+    const timer = window.setInterval(() => {
+      if (document.hidden || busyOrderId !== null) return
+      triggerRefresh()
+    }, 15_000)
+
+    return () => window.clearInterval(timer)
+  }, [autoRefresh, busyOrderId, triggerRefresh])
 
   const pendingTickets = useMemo(
     () => tickets.filter((ticket) => ticket.status === 'pending'),
@@ -146,6 +159,34 @@ export default function DapurDashboard() {
             <span className="rounded-full bg-secondary px-3 py-1 text-xs font-medium tabular-nums text-primary">
               {tickets.length} pesanan aktif
             </span>
+            {lastUpdatedAt ? (
+              <span className="hidden text-xs tabular-nums text-muted-foreground sm:inline">
+                {lastUpdatedAt.toLocaleTimeString('id-ID', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  second: '2-digit',
+                })}
+              </span>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setAutoRefresh((prev) => !prev)}
+              aria-pressed={autoRefresh}
+              className={
+                autoRefresh
+                  ? 'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-primary/30 bg-secondary px-2.5 text-xs font-medium text-primary'
+                  : 'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground'
+              }
+            >
+              <span
+                className={
+                  autoRefresh
+                    ? 'size-2 animate-pulse rounded-full bg-status-success'
+                    : 'size-2 rounded-full bg-muted-foreground/40'
+                }
+              />
+              <span>Auto 15d</span>
+            </button>
             <Button
               type="button"
               variant="outline"
