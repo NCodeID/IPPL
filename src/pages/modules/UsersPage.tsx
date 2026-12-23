@@ -16,19 +16,25 @@ import { WorkspaceTabs } from '@/components/WorkspaceTabs'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { useAuth } from '@/contexts/AuthContext'
 import { useUrlTab, type WorkspaceTabItem } from '@/hooks/useUrlTab'
 import {
+  createPermission,
   createRole,
+  deletePermission,
   deleteRole,
+  deleteUser,
   fetchPermissionDetail,
   fetchPermissions,
   fetchRoles,
+  fetchUsers,
   registerUser,
   updateRole,
+  updateUser,
+  type ManagedUser,
   type RbacPermission,
   type RbacPermissionDetail,
   type RbacRole,
-  type RegisteredUserResponse,
 } from '@/lib/adminApi'
 import { isRequestCanceled } from '@/lib/dashboardApi'
 import { extractApiErrorMessage } from '@/lib/kasirApi'
@@ -39,6 +45,22 @@ const USERS_TABS: readonly WorkspaceTabItem[] = [
 ]
 
 const CORE_ROLES = new Set(['admin', 'akuntan', 'kasir', 'dapur', 'runner', 'gudang'])
+const CORE_PERMISSIONS = new Set([
+  'manage_users',
+  'manage_roles',
+  'manage_permissions',
+  'manage_categories',
+  'manage_products',
+  'manage_units',
+  'manage_ingredients',
+  'manage_tables',
+  'view_tables',
+  'manage_orders',
+  'manage_purchase_requests',
+  'manage_payments',
+  'manage_payment_methods',
+  'manage_cash_transactions',
+])
 
 const registerSchema = z
   .object({
@@ -61,6 +83,7 @@ const plusIcon = <Plus className="size-3.5" aria-hidden="true" />
 const trashIcon = <Trash2 className="size-3.5" aria-hidden="true" />
 
 export default function UsersPage() {
+  const { user: currentUser } = useAuth()
   const [activeTab, setActiveTab] = useUrlTab(USERS_TABS)
   const [refreshTick, setRefreshTick] = useState(0)
 
@@ -69,7 +92,10 @@ export default function UsersPage() {
   const [rbacLoading, setRbacLoading] = useState(true)
   const [rbacError, setRbacError] = useState<string | null>(null)
 
-  const [createdUsers, setCreatedUsers] = useState<RegisteredUserResponse['user'][]>([])
+  const [users, setUsers] = useState<ManagedUser[]>([])
+  const [usersLoading, setUsersLoading] = useState(true)
+  const [userSearch, setUserSearch] = useState('')
+  const [busyUserId, setBusyUserId] = useState<number | null>(null)
   const [registerNotice, setRegisterNotice] = useState<string | null>(null)
   const [registerError, setRegisterError] = useState<string | null>(null)
 
@@ -88,6 +114,11 @@ export default function UsersPage() {
   const [inspectedPerm, setInspectedPerm] = useState<RbacPermissionDetail | null>(null)
   const [permDetailLoading, setPermDetailLoading] = useState(false)
   const [permDetailError, setPermDetailError] = useState<string | null>(null)
+
+  const [newPermName, setNewPermName] = useState('')
+  const [newPermDesc, setNewPermDesc] = useState('')
+  const [creatingPerm, setCreatingPerm] = useState(false)
+  const [deletingPermId, setDeletingPermId] = useState<number | null>(null)
 
   const {
     register,
@@ -140,6 +171,20 @@ export default function UsersPage() {
     return () => controller.abort()
   }, [refreshTick])
 
+  useEffect(() => {
+    const controller = new AbortController()
+    setUsersLoading(true)
+    fetchUsers({ search: userSearch.trim() || undefined, per_page: 50 }, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) setUsers(res.data)
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!controller.signal.aborted) setUsersLoading(false)
+      })
+    return () => controller.abort()
+  }, [userSearch, refreshTick])
+
   const selectedRole = useMemo(
     () => roles.find((r) => r.id === selectedRoleId) ?? null,
     [roles, selectedRoleId],
@@ -168,9 +213,9 @@ export default function UsersPage() {
         password_confirmation: values.password_confirmation,
         ...(roleIdNum ? { role_id: roleIdNum } : {}),
       })
-      setCreatedUsers((prev) => [res.user, ...prev])
       setRegisterNotice(`Akun ${res.user.name} (${res.user.email}) berhasil didaftarkan.`)
       reset()
+      triggerRefresh()
     } catch (err) {
       setRegisterError(extractApiErrorMessage(err, 'Gagal mendaftarkan pengguna baru.'))
     }
@@ -193,6 +238,92 @@ export default function UsersPage() {
       setRoleActionError(extractApiErrorMessage(err, 'Gagal membuat role baru.'))
     } finally {
       setCreatingRole(false)
+    }
+  }
+
+  const handleUserRoleChange = async (targetUser: ManagedUser, nextRoleId: number) => {
+    if (busyUserId !== null) return
+    setBusyUserId(targetUser.id)
+    setRegisterError(null)
+    setRegisterNotice(null)
+    try {
+      const updated = await updateUser(targetUser.id, { role_id: nextRoleId })
+      setUsers((prev) => prev.map((u) => (u.id === targetUser.id ? updated : u)))
+      setRegisterNotice(`Role ${targetUser.name} diubah ke ${updated.role?.name ?? '—'}.`)
+    } catch (err) {
+      setRegisterError(extractApiErrorMessage(err, 'Gagal mengubah role pengguna.'))
+    } finally {
+      setBusyUserId(null)
+    }
+  }
+
+  const handleToggleUserActive = async (targetUser: ManagedUser) => {
+    if (busyUserId !== null) return
+    setBusyUserId(targetUser.id)
+    setRegisterError(null)
+    setRegisterNotice(null)
+    try {
+      const updated = await updateUser(targetUser.id, { is_active: !targetUser.is_active })
+      setUsers((prev) => prev.map((u) => (u.id === targetUser.id ? updated : u)))
+      setRegisterNotice(
+        `Akun ${targetUser.name} ${updated.is_active ? 'diaktifkan' : 'dinonaktifkan'}.`,
+      )
+    } catch (err) {
+      setRegisterError(extractApiErrorMessage(err, 'Gagal mengubah status akun.'))
+    } finally {
+      setBusyUserId(null)
+    }
+  }
+
+  const handleDeleteUser = async (targetUser: ManagedUser) => {
+    if (busyUserId !== null) return
+    setBusyUserId(targetUser.id)
+    setRegisterError(null)
+    setRegisterNotice(null)
+    try {
+      const res = await deleteUser(targetUser.id)
+      setRegisterNotice(res.message)
+      triggerRefresh()
+    } catch (err) {
+      setRegisterError(extractApiErrorMessage(err, 'Gagal menghapus pengguna.'))
+    } finally {
+      setBusyUserId(null)
+    }
+  }
+
+  const handleCreatePermission = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!newPermName.trim() || creatingPerm) return
+    setCreatingPerm(true)
+    setRoleActionError(null)
+    setRoleNotice(null)
+    try {
+      const created = await createPermission({ name: newPermName, description: newPermDesc })
+      setNewPermName('')
+      setNewPermDesc('')
+      setRoleNotice(`Permission "${created.name}" berhasil ditambahkan.`)
+      triggerRefresh()
+    } catch (err) {
+      setRoleActionError(extractApiErrorMessage(err, 'Gagal menambahkan permission.'))
+    } finally {
+      setCreatingPerm(false)
+    }
+  }
+
+  const handleDeletePermission = async (perm: RbacPermission) => {
+    if (deletingPermId !== null) return
+    setDeletingPermId(perm.id)
+    setRoleActionError(null)
+    setRoleNotice(null)
+    try {
+      const res = await deletePermission(perm.id)
+      if (inspectedPerm?.id === perm.id) setInspectedPerm(null)
+      setRoleNotice(res.message)
+      triggerRefresh()
+    } catch (err) {
+      setRoleActionError(extractApiErrorMessage(err, 'Gagal menghapus permission.'))
+    } finally {
+      setDeletingPermId(null)
     }
   }
 
@@ -453,27 +584,94 @@ export default function UsersPage() {
             </form>
           </section>
 
-          <section className="overflow-hidden rounded-lg border border-border bg-card lg:col-span-5">
-            <div className="border-b border-border bg-secondary/45 px-5 py-3.5">
+          <section className="flex flex-col overflow-hidden rounded-lg border border-border bg-card lg:col-span-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/45 px-5 py-3">
               <h2 className="text-sm font-semibold text-foreground">
-                Akun baru dibuat sesi ini ({createdUsers.length})
+                Daftar pengguna ({users.length})
               </h2>
+              <Input
+                type="search"
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+                placeholder="Cari nama/email..."
+                aria-label="Cari pengguna"
+                className="h-8 w-44 bg-card text-xs"
+              />
             </div>
-            {createdUsers.length === 0 ? (
+            {usersLoading && users.length === 0 ? (
+              <div className="space-y-2.5 p-5">
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+              </div>
+            ) : users.length === 0 ? (
               <p className="p-6 text-xs text-muted-foreground">
-                Akun staf yang baru Anda daftarkan akan muncul di sini sebagai konfirmasi.
+                Tidak ada pengguna yang sesuai pencarian.
               </p>
             ) : (
               <ul className="divide-y divide-border">
-                {createdUsers.map((u) => (
-                  <li key={u.id} className="flex items-center justify-between gap-3 px-5 py-3.5">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-foreground">{u.name}</p>
-                      <p className="truncate text-xs text-muted-foreground">{u.email}</p>
-                    </div>
-                    <StatusBadge variant="brand" label={u.role?.name ?? 'kasir'} />
-                  </li>
-                ))}
+                {users.map((u) => {
+                  const isSelf = currentUser?.id === u.id
+                  const isBusy = busyUserId === u.id
+                  return (
+                    <li key={u.id} className="space-y-2 px-5 py-3.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-foreground">
+                            {u.name}{' '}
+                            {isSelf ? (
+                              <span className="text-[10px] font-normal text-muted-foreground">
+                                (Anda)
+                              </span>
+                            ) : null}
+                          </p>
+                          <p className="truncate text-xs text-muted-foreground">{u.email}</p>
+                        </div>
+                        <StatusBadge
+                          variant={u.is_active ? 'success' : 'neutral'}
+                          label={u.is_active ? 'Aktif' : 'Nonaktif'}
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <select
+                          aria-label={`Ubah role ${u.name}`}
+                          disabled={isBusy}
+                          value={u.role_id ?? ''}
+                          onChange={(e) =>
+                            void handleUserRoleChange(u, Number.parseInt(e.target.value, 10))
+                          }
+                          className="h-7 cursor-pointer rounded border border-input bg-card px-2 text-xs text-foreground"
+                        >
+                          {roles.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.name}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={isBusy || isSelf}
+                            onClick={() => void handleToggleUserActive(u)}
+                            className="h-7 cursor-pointer rounded px-2 text-[11px]"
+                          >
+                            {u.is_active ? 'Nonaktifkan' : 'Aktifkan'}
+                          </Button>
+                          <button
+                            type="button"
+                            disabled={isBusy || isSelf}
+                            onClick={() => void handleDeleteUser(u)}
+                            aria-label={`Hapus pengguna ${u.name}`}
+                            className="inline-flex size-7 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-status-error-bg hover:text-destructive disabled:opacity-40"
+                          >
+                            {trashIcon}
+                          </button>
+                        </div>
+                      </div>
+                    </li>
+                  )
+                })}
               </ul>
             )}
           </section>
@@ -628,6 +826,37 @@ export default function UsersPage() {
                       />
                     </div>
 
+                    <form
+                      onSubmit={handleCreatePermission}
+                      className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-secondary/25 p-2.5"
+                    >
+                      <Input
+                        type="text"
+                        value={newPermName}
+                        onChange={(e) => setNewPermName(e.target.value)}
+                        placeholder="Permission baru (cth. export_reports)"
+                        aria-label="Nama permission baru"
+                        className="h-8 min-w-[180px] flex-1 bg-card text-xs"
+                      />
+                      <Input
+                        type="text"
+                        value={newPermDesc}
+                        onChange={(e) => setNewPermDesc(e.target.value)}
+                        placeholder="Deskripsi singkat (opsional)"
+                        aria-label="Deskripsi permission baru"
+                        className="h-8 min-w-[180px] flex-1 bg-card text-xs"
+                      />
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={creatingPerm || !newPermName.trim()}
+                        className="h-8 shrink-0 cursor-pointer gap-1 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
+                      >
+                        {plusIcon}
+                        <span>Tambah permission</span>
+                      </Button>
+                    </form>
+
                     <div className="grid gap-2.5 sm:grid-cols-2">
                       {permissions.map((perm) => {
                         const checked = editPermissionIds.includes(perm.id)
@@ -658,14 +887,27 @@ export default function UsersPage() {
                                 ) : null}
                               </span>
                             </label>
-                            <button
-                              type="button"
-                              onClick={() => void handleInspectPermission(perm.id)}
-                              aria-label={`Lihat detail permission ${perm.name}`}
-                              className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground"
-                            >
-                              <Info className="size-3.5" aria-hidden="true" />
-                            </button>
+                            <div className="flex shrink-0 items-center gap-0.5">
+                              <button
+                                type="button"
+                                onClick={() => void handleInspectPermission(perm.id)}
+                                aria-label={`Lihat detail permission ${perm.name}`}
+                                className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground"
+                              >
+                                <Info className="size-3.5" aria-hidden="true" />
+                              </button>
+                              {!CORE_PERMISSIONS.has(perm.name) ? (
+                                <button
+                                  type="button"
+                                  disabled={deletingPermId === perm.id}
+                                  onClick={() => void handleDeletePermission(perm)}
+                                  aria-label={`Hapus permission ${perm.name}`}
+                                  className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-status-error-bg hover:text-destructive disabled:opacity-40"
+                                >
+                                  {trashIcon}
+                                </button>
+                              ) : null}
+                            </div>
                           </div>
                         )
                       })}
