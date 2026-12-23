@@ -1,5 +1,5 @@
 import { isAxiosError } from 'axios'
-import type { PaginationMeta } from '@/lib/dashboardApi'
+import type { PaginationMeta, TableItem } from '@/lib/dashboardApi'
 import { http } from '@/lib/http'
 
 export interface CatalogCategory {
@@ -38,7 +38,7 @@ export type CreateOrderPayload =
       order_type: 'dine_in'
       customer_name: string
       table_id: number
-      hold_token: string
+      hold_token?: string
       note?: string
       items: { product_id: number; quantity: number }[]
     }
@@ -260,6 +260,11 @@ export async function fetchTablesSummary(signal?: AbortSignal): Promise<TablesSu
   return data
 }
 
+export async function fetchTableDetail(tableId: number, signal?: AbortSignal): Promise<TableItem> {
+  const { data } = await http.get<TableItem>(`/api/tables/${tableId}`, { signal })
+  return data
+}
+
 export async function acquireTableHold(tableId: number): Promise<TableHoldData> {
   const { data } = await http.post<{ data: TableHoldData }>(`/api/tables/${tableId}/hold`)
   return data.data
@@ -297,6 +302,18 @@ export async function initiateOrderQris(orderId: number): Promise<QrisPaymentRes
   const { data } = await http.post<{ data: QrisPaymentResult }>(
     `/api/orders/${orderId}/payments`,
     { method: 'qris' },
+  )
+  return data.data
+}
+
+export async function fetchOrderPaymentStatus(
+  orderId: number,
+  paymentId: number,
+  signal?: AbortSignal,
+): Promise<QrisPaymentResult> {
+  const { data } = await http.get<{ data: QrisPaymentResult }>(
+    `/api/orders/${orderId}/payments/${paymentId}`,
+    { signal },
   )
   return data.data
 }

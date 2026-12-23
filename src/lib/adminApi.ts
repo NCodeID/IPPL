@@ -219,6 +219,10 @@ export interface RbacPermission {
   description?: string | null
 }
 
+export interface RbacPermissionDetail extends RbacPermission {
+  roles?: { id: number; name: string }[]
+}
+
 export interface RbacRole {
   id: number
   name: string
@@ -329,6 +333,16 @@ export async function fetchPermissions(
 ): Promise<PaginatedLaravelResponse<RbacPermission>> {
   const { data } = await http.get<PaginatedLaravelResponse<RbacPermission>>('/api/permissions', {
     params,
+    signal,
+  })
+  return data
+}
+
+export async function fetchPermissionDetail(
+  permissionId: number,
+  signal?: AbortSignal,
+): Promise<RbacPermissionDetail> {
+  const { data } = await http.get<RbacPermissionDetail>(`/api/permissions/${permissionId}`, {
     signal,
   })
   return data

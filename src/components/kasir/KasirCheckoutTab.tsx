@@ -20,6 +20,7 @@ import { safeExternalUrl } from '@/lib/url'
 import {
   extractApiErrorMessage,
   fetchOrderDetail,
+  fetchOrderPaymentStatus,
   initiateOrderQris,
   payOrderCash,
   reconcileOrderQris,
@@ -149,6 +150,36 @@ export function KasirCheckoutTab({
 
     return () => controller.abort()
   }, [selectedOrder])
+
+  useEffect(() => {
+    if (!qrisSession || qrisSession.payment.status !== 'pending') return
+    const controller = new AbortController()
+    const orderId = qrisSession.order.id
+    const paymentId = qrisSession.payment.id
+
+    const timer = window.setInterval(() => {
+      if (document.hidden) return
+      fetchOrderPaymentStatus(orderId, paymentId, controller.signal)
+        .then((result) => {
+          if (controller.signal.aborted) return
+          if (result.payment.status === 'success') {
+            setQrisSession(result)
+            setActionError(null)
+            reloadCheckout()
+          } else if (result.payment.status === 'expired') {
+            setQrisSession(result)
+            setActionError('Sesi QRIS telah kedaluwarsa. Mulai pembayaran QRIS baru.')
+            reloadCheckout()
+          }
+        })
+        .catch(() => {})
+    }, 5_000)
+
+    return () => {
+      window.clearInterval(timer)
+      controller.abort()
+    }
+  }, [qrisSession, reloadCheckout])
 
   const parsedTender = useMemo(() => {
     const digits = tenderInput.replace(/\D/g, '')

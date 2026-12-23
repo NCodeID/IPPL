@@ -10,6 +10,7 @@ import type { CheckoutOrderItem } from '@/lib/dashboardApi'
 import { formatRupiah } from '@/lib/format'
 import {
   extractApiErrorMessage,
+  fetchOrderPaymentStatus,
   initiateOrderQris,
   payOrderCash,
   reconcileOrderQris,
@@ -55,6 +56,37 @@ export function AdminQuickPayModal({ order, onClose, onPaid }: AdminQuickPayModa
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [order, submitting, reconciling, onClose])
+
+  useEffect(() => {
+    if (!order || !qrisSession || qrisSession.payment.status !== 'pending') return
+    const controller = new AbortController()
+    const orderId = qrisSession.order.id
+    const paymentId = qrisSession.payment.id
+
+    const timer = window.setInterval(() => {
+      if (document.hidden) return
+      fetchOrderPaymentStatus(orderId, paymentId, controller.signal)
+        .then((result) => {
+          if (controller.signal.aborted) return
+          if (result.payment.status === 'success') {
+            onPaid({
+              message: `Pembayaran QRIS ${order.order_number} terkonfirmasi Lunas.`,
+              paymentId: result.payment.id,
+            })
+            onClose()
+          } else if (result.payment.status === 'expired') {
+            setQrisSession(result)
+            setErrorMessage('Sesi QRIS telah kedaluwarsa. Mulai pembayaran QRIS baru.')
+          }
+        })
+        .catch(() => {})
+    }, 5_000)
+
+    return () => {
+      window.clearInterval(timer)
+      controller.abort()
+    }
+  }, [order, qrisSession, onPaid, onClose])
 
   const parsedTender = useMemo(() => {
     const digits = tenderInput.replace(/\D/g, '')
