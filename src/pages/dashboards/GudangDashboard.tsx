@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import AlertTriangle from 'lucide-react/icons/alert-triangle'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
 import { PageHeader } from '@/components/PageHeader'
@@ -8,13 +8,19 @@ import { WorkspaceTabs } from '@/components/WorkspaceTabs'
 import { Button } from '@/components/ui/button'
 import { useUrlTab, type WorkspaceTabItem } from '@/hooks/useUrlTab'
 import {
+  fetchPurchaseRequestDetail,
+  fetchSettlementDetail,
+  fetchSettlementList,
+  type PurchaseRequestDetail,
+  type SettlementDetail,
+  type SettlementListItem,
+} from '@/lib/adminApi'
+import {
   fetchPurchaseRequests,
-  fetchSettlements,
   isRequestCanceled,
   type PurchaseRequestRow,
-  type SettlementRow,
 } from '@/lib/dashboardApi'
-import { formatRupiah, formatShortDateTime } from '@/lib/format'
+import { formatNumber, formatRupiah, formatShortDateTime } from '@/lib/format'
 
 const GUDANG_TABS: readonly WorkspaceTabItem[] = [
   { id: 'purchase-requests', label: 'Purchase Request' },
@@ -22,6 +28,7 @@ const GUDANG_TABS: readonly WorkspaceTabItem[] = [
 ]
 
 type PrStatusFilter = 'all' | 'pending' | 'approved' | 'rejected'
+type SettlementStatusFilter = 'all' | 'pending_settlement' | 'completed'
 
 const PR_STATUS_META: Record<
   PurchaseRequestRow['status'],
@@ -37,13 +44,20 @@ const alertIcon = <AlertTriangle className="size-4 shrink-0" aria-hidden="true" 
 export default function GudangDashboard() {
   const [activeTab, setActiveTab] = useUrlTab(GUDANG_TABS)
   const [prFilter, setPrFilter] = useState<PrStatusFilter>('all')
+  const [settlementFilter, setSettlementFilter] = useState<SettlementStatusFilter>('all')
   const [refreshTick, setRefreshTick] = useState(0)
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   const [requests, setRequests] = useState<PurchaseRequestRow[]>([])
   const [selectedPrId, setSelectedPrId] = useState<number | null>(null)
-  const [settlements, setSettlements] = useState<SettlementRow[]>([])
+  const [prDetail, setPrDetail] = useState<PurchaseRequestDetail | null>(null)
+  const [prDetailLoading, setPrDetailLoading] = useState(false)
+
+  const [settlements, setSettlements] = useState<SettlementListItem[]>([])
+  const [selectedSettlementId, setSelectedSettlementId] = useState<number | null>(null)
+  const [settlementDetail, setSettlementDetail] = useState<SettlementDetail | null>(null)
+  const [settlementDetailLoading, setSettlementDetailLoading] = useState(false)
 
   const triggerRefresh = useCallback(() => {
     setRefreshTick((prev) => prev + 1)
@@ -65,9 +79,15 @@ export default function GudangDashboard() {
               )
             },
           )
-        : fetchSettlements({ per_page: 25 }, controller.signal).then((res) => {
-            if (!controller.signal.aborted) setSettlements(res.data)
-          })
+        : fetchSettlementList({ status: settlementFilter, per_page: 25 }, controller.signal).then(
+            (res) => {
+              if (controller.signal.aborted) return
+              setSettlements(res.data)
+              setSelectedSettlementId((prev) =>
+                prev && res.data.some((s) => s.id === prev) ? prev : (res.data[0]?.id ?? null),
+              )
+            },
+          )
 
     load
       .catch((err) => {
@@ -80,18 +100,61 @@ export default function GudangDashboard() {
       })
 
     return () => controller.abort()
-  }, [activeTab, prFilter, refreshTick])
+  }, [activeTab, prFilter, settlementFilter, refreshTick])
 
-  const selectedRequest = useMemo(
-    () => requests.find((item) => item.id === selectedPrId) ?? null,
-    [requests, selectedPrId],
-  )
+  useEffect(() => {
+    if (activeTab !== 'purchase-requests' || selectedPrId === null) {
+      setPrDetail(null)
+      return
+    }
+    const controller = new AbortController()
+    setPrDetailLoading(true)
+
+    fetchPurchaseRequestDetail(selectedPrId, controller.signal)
+      .then((detail) => {
+        if (!controller.signal.aborted) setPrDetail(detail)
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted && !isRequestCanceled(err)) {
+          setPrDetail(null)
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setPrDetailLoading(false)
+      })
+
+    return () => controller.abort()
+  }, [activeTab, selectedPrId, refreshTick])
+
+  useEffect(() => {
+    if (activeTab !== 'settlements' || selectedSettlementId === null) {
+      setSettlementDetail(null)
+      return
+    }
+    const controller = new AbortController()
+    setSettlementDetailLoading(true)
+
+    fetchSettlementDetail(selectedSettlementId, controller.signal)
+      .then((detail) => {
+        if (!controller.signal.aborted) setSettlementDetail(detail)
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted && !isRequestCanceled(err)) {
+          setSettlementDetail(null)
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setSettlementDetailLoading(false)
+      })
+
+    return () => controller.abort()
+  }, [activeTab, selectedSettlementId, refreshTick])
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Operasional gudang"
-        subtitle="Pantau pengajuan pembelian bahan baku dan status penyelesaian settlement."
+        subtitle="Pantau pengajuan pembelian bahan baku dan rincian penyelesaian settlement."
         actions={
           <Button
             type="button"
@@ -222,44 +285,97 @@ export default function GudangDashboard() {
             <div className="border-b border-border px-5 py-3.5">
               <h2 className="text-sm font-semibold text-foreground">Detail pengajuan</h2>
             </div>
-            {selectedRequest ? (
-              <dl className="space-y-3 p-5 text-sm">
-                <div className="flex justify-between gap-2">
-                  <dt className="text-muted-foreground">Nomor</dt>
-                  <dd className="font-semibold tabular-nums text-foreground">
-                    {selectedRequest.request_number}
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-muted-foreground">Pemohon</dt>
-                  <dd className="text-foreground">{selectedRequest.requester?.name ?? '—'}</dd>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-muted-foreground">Jumlah item</dt>
-                  <dd className="tabular-nums text-foreground">{selectedRequest.items_count}</dd>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-muted-foreground">Estimasi total</dt>
-                  <dd className="font-semibold tabular-nums text-foreground">
-                    {formatRupiah(selectedRequest.estimated_total)}
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-muted-foreground">Dibuat</dt>
-                  <dd className="text-xs tabular-nums text-ink-muted">
-                    {formatShortDateTime(selectedRequest.created_at)}
-                  </dd>
-                </div>
-                {selectedRequest.note ? (
-                  <div className="border-t border-border pt-3">
-                    <dt className="text-xs text-muted-foreground">Catatan</dt>
-                    <dd className="mt-1 text-foreground">{selectedRequest.note}</dd>
+            {prDetailLoading ? (
+              <div className="space-y-3 p-5">
+                <Skeleton className="h-5 w-40" />
+                <Skeleton className="h-24 w-full" />
+              </div>
+            ) : prDetail ? (
+              <div className="space-y-4 p-5 text-sm">
+                <dl className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <dt className="text-muted-foreground">Nomor</dt>
+                    <dd className="flex items-center gap-2 font-semibold tabular-nums text-foreground">
+                      <span>{prDetail.request_number}</span>
+                      <StatusBadge
+                        variant={PR_STATUS_META[prDetail.status].variant}
+                        label={PR_STATUS_META[prDetail.status].label}
+                      />
+                    </dd>
                   </div>
-                ) : null}
-              </dl>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-muted-foreground">Pemohon</dt>
+                    <dd className="text-foreground">{prDetail.requester?.name ?? '—'}</dd>
+                  </div>
+                  {prDetail.approver ? (
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-muted-foreground">Penyetuju</dt>
+                      <dd className="text-foreground">{prDetail.approver.name}</dd>
+                    </div>
+                  ) : null}
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-muted-foreground">Dibuat</dt>
+                    <dd className="text-xs tabular-nums text-ink-muted">
+                      {formatShortDateTime(prDetail.created_at)}
+                    </dd>
+                  </div>
+                  {prDetail.approved_at ? (
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-muted-foreground">Diproses pada</dt>
+                      <dd className="text-xs tabular-nums text-ink-muted">
+                        {formatShortDateTime(prDetail.approved_at)}
+                      </dd>
+                    </div>
+                  ) : null}
+                  {prDetail.note ? (
+                    <div className="rounded-md bg-secondary/45 px-3 py-2 text-xs">
+                      <span className="text-muted-foreground">Catatan: </span>
+                      <span className="text-foreground">{prDetail.note}</span>
+                    </div>
+                  ) : null}
+                </dl>
+
+                <div className="overflow-x-auto rounded-md border border-border">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-border bg-secondary/45 text-muted-foreground">
+                      <tr>
+                        <th className="px-3 py-2">Bahan baku</th>
+                        <th className="px-2 py-2 text-right">Qty</th>
+                        <th className="px-3 py-2 text-right">Subtotal</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {prDetail.items.map((item) => (
+                        <tr key={item.id}>
+                          <td className="px-3 py-2 font-medium text-foreground">
+                            {item.ingredient?.name ?? 'Bahan'}
+                          </td>
+                          <td className="px-2 py-2 text-right tabular-nums text-muted-foreground">
+                            {formatNumber(item.estimated_quantity)}{' '}
+                            {item.ingredient?.unit_code ?? item.ingredient?.unit ?? ''}
+                          </td>
+                          <td className="px-3 py-2 text-right font-medium tabular-nums text-foreground">
+                            {formatRupiah(item.estimated_subtotal)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot className="border-t border-border bg-secondary/30">
+                      <tr>
+                        <td colSpan={2} className="px-3 py-2 font-semibold text-foreground">
+                          Total estimasi
+                        </td>
+                        <td className="px-3 py-2 text-right font-semibold tabular-nums text-foreground">
+                          {formatRupiah(prDetail.estimated_total)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
             ) : (
               <p className="p-6 text-sm text-muted-foreground">
-                Pilih satu pengajuan di sebelah kiri untuk melihat rincian.
+                Pilih satu pengajuan di sebelah kiri untuk melihat rincian item.
               </p>
             )}
           </section>
@@ -267,58 +383,176 @@ export default function GudangDashboard() {
       ) : null}
 
       {activeTab === 'settlements' ? (
-        <section
+        <div
           role="tabpanel"
           id="tabpanel-settlements"
           aria-labelledby="tab-settlements"
-          className="overflow-hidden rounded-lg border border-border bg-card"
+          className="grid gap-6 lg:grid-cols-12"
         >
-          <div className="border-b border-border px-5 py-3.5">
-            <h2 className="text-sm font-semibold text-foreground">Daftar Settlement Pembelian</h2>
-          </div>
-          {loading && settlements.length === 0 ? (
-            <div className="space-y-3 p-5">
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
+          <section className="flex min-h-[320px] flex-col overflow-hidden rounded-lg border border-border bg-card lg:col-span-7">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-foreground">
+                Daftar Settlement Pembelian
+              </h2>
+              <div className="inline-flex rounded-md border border-border bg-background p-0.5 text-xs">
+                {(
+                  [
+                    { id: 'all', label: 'Semua' },
+                    { id: 'pending_settlement', label: 'Menunggu' },
+                    { id: 'completed', label: 'Selesai' },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSettlementFilter(item.id)}
+                    className={
+                      settlementFilter === item.id
+                        ? 'cursor-pointer rounded-sm bg-card px-2.5 py-1 font-medium text-foreground'
+                        : 'cursor-pointer rounded-sm px-2.5 py-1 text-muted-foreground hover:text-foreground'
+                    }
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          ) : settlements.length === 0 ? (
-            <p className="p-8 text-center text-sm text-muted-foreground">
-              Belum ada settlement pembelian yang perlu ditindaklanjuti.
-            </p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-border bg-secondary/45 text-xs font-medium text-muted-foreground">
-                  <tr>
-                    <th className="px-5 py-2.5">No. Request</th>
-                    <th className="px-4 py-2.5">Status</th>
-                    <th className="px-5 py-2.5 text-right">Estimasi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {settlements.map((item) => (
-                    <tr key={item.id} className="hover:bg-secondary/35">
-                      <td className="px-5 py-3 font-medium tabular-nums text-foreground">
-                        {item.request_number}
-                      </td>
-                      <td className="px-4 py-3">
-                        <StatusBadge
-                          variant="neutral"
-                          label={item.settlement_status ?? item.status ?? 'Menunggu'}
-                        />
-                      </td>
-                      <td className="px-5 py-3 text-right font-medium tabular-nums text-foreground">
-                        {item.estimated_total !== undefined
-                          ? formatRupiah(item.estimated_total)
-                          : '—'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+
+            {loading && settlements.length === 0 ? (
+              <div className="space-y-3 p-5">
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+              </div>
+            ) : settlements.length === 0 ? (
+              <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground">
+                Belum ada settlement pembelian pada filter ini.
+              </div>
+            ) : (
+              <div className="divide-y divide-border">
+                {settlements.map((item) => {
+                  const isSelected = item.id === selectedSettlementId
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setSelectedSettlementId(item.id)}
+                      className={
+                        isSelected
+                          ? 'flex w-full cursor-pointer items-center justify-between gap-4 bg-secondary/75 px-5 py-3.5 text-left transition-colors'
+                          : 'flex w-full cursor-pointer items-center justify-between gap-4 px-5 py-3.5 text-left transition-colors hover:bg-secondary/40'
+                      }
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-semibold tabular-nums text-foreground">
+                            {item.request_number}
+                          </span>
+                          <StatusBadge
+                            variant={item.status === 'completed' ? 'success' : 'warning'}
+                            label={item.status === 'completed' ? 'Selesai' : 'Menunggu'}
+                          />
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          {item.requester?.name ?? 'Gudang'} • {item.difference_label}
+                        </p>
+                      </div>
+                      <span className="shrink-0 text-sm font-semibold tabular-nums text-foreground">
+                        {formatRupiah(item.actual_total)}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </section>
+
+          <section className="overflow-hidden rounded-lg border border-border bg-card lg:col-span-5">
+            <div className="border-b border-border px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-foreground">Detail settlement</h2>
             </div>
-          )}
-        </section>
+            {settlementDetailLoading ? (
+              <div className="space-y-3 p-5">
+                <Skeleton className="h-14 w-full" />
+                <Skeleton className="h-24 w-full" />
+              </div>
+            ) : settlementDetail ? (
+              <div className="space-y-4 p-5 text-sm">
+                <div className="grid grid-cols-3 gap-2 rounded-lg border border-border bg-secondary/35 p-3 text-xs">
+                  <div>
+                    <p className="text-muted-foreground">Estimasi</p>
+                    <p className="mt-0.5 font-semibold tabular-nums text-foreground">
+                      {formatRupiah(settlementDetail.reconciliation.estimated_total)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-muted-foreground">Aktual</p>
+                    <p className="mt-0.5 font-semibold tabular-nums text-foreground">
+                      {formatRupiah(settlementDetail.reconciliation.actual_total)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-muted-foreground">Selisih</p>
+                    <p className="mt-0.5 font-semibold tabular-nums text-primary">
+                      {settlementDetail.reconciliation.difference_label}
+                    </p>
+                  </div>
+                </div>
+
+                <dl className="space-y-2 text-xs">
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-muted-foreground">Nomor</dt>
+                    <dd className="font-semibold tabular-nums text-foreground">
+                      {settlementDetail.request_number}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-muted-foreground">Pemohon</dt>
+                    <dd className="text-foreground">{settlementDetail.requester?.name ?? '—'}</dd>
+                  </div>
+                  {settlementDetail.approver ? (
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-muted-foreground">Penyetuju</dt>
+                      <dd className="text-foreground">{settlementDetail.approver.name}</dd>
+                    </div>
+                  ) : null}
+                </dl>
+
+                <div className="overflow-x-auto rounded-md border border-border">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-border bg-secondary/45 text-muted-foreground">
+                      <tr>
+                        <th className="px-3 py-2">Bahan baku</th>
+                        <th className="px-2 py-2 text-right">Est.</th>
+                        <th className="px-3 py-2 text-right">Aktual</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {settlementDetail.items.map((item) => (
+                        <tr key={item.id}>
+                          <td className="px-3 py-2 font-medium text-foreground">
+                            {item.ingredient?.name ?? 'Bahan'}
+                          </td>
+                          <td className="px-2 py-2 text-right tabular-nums text-muted-foreground">
+                            {formatRupiah(item.estimated_subtotal)}
+                          </td>
+                          <td className="px-3 py-2 text-right font-medium tabular-nums text-foreground">
+                            {item.actual_subtotal !== null
+                              ? formatRupiah(item.actual_subtotal)
+                              : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : (
+              <p className="p-6 text-sm text-muted-foreground">
+                Pilih satu settlement di sebelah kiri untuk melihat rincian rekonsiliasi.
+              </p>
+            )}
+          </section>
+        </div>
       ) : null}
     </div>
   )
