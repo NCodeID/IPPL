@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import AlertTriangle from 'lucide-react/icons/alert-triangle'
+import CheckCircle2 from 'lucide-react/icons/check-circle-2'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
+import { BestSellerDetailModal } from '@/components/admin/BestSellerDetailModal'
+import { PurchaseRequestReviewModal } from '@/components/admin/PurchaseRequestReviewModal'
+import { ReceiptModal } from '@/components/kasir/ReceiptModal'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/Skeleton'
 import { StatusBadge } from '@/components/StatusBadge'
@@ -34,6 +38,7 @@ const PERIOD_OPTIONS: readonly { id: DashboardPeriod; label: string }[] = [
 type DirectionFilter = 'all' | 'in' | 'out'
 
 const alertIcon = <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+const checkIcon = <CheckCircle2 className="size-4 shrink-0 text-status-success" aria-hidden="true" />
 
 export default function AkuntanDashboard() {
   const [period, setPeriod] = useState<DashboardPeriod>('today')
@@ -47,6 +52,11 @@ export default function AkuntanDashboard() {
   const [transactions, setTransactions] = useState<FinanceTransactionRow[]>([])
   const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequestsResponse | null>(null)
   const [bestSellers, setBestSellers] = useState<BestSellerRow[]>([])
+
+  const [reviewPrId, setReviewPrId] = useState<number | null>(null)
+  const [bestSellerProductId, setBestSellerProductId] = useState<number | null>(null)
+  const [receiptPaymentId, setReceiptPaymentId] = useState<number | null>(null)
+  const [actionNotice, setActionNotice] = useState<string | null>(null)
 
   const triggerRefresh = useCallback(() => {
     setRefreshTick((prev) => prev + 1)
@@ -186,6 +196,13 @@ export default function AkuntanDashboard() {
           >
             Coba lagi
           </Button>
+        </div>
+      ) : null}
+
+      {actionNotice ? (
+        <div className="flex items-center gap-2 rounded-lg border border-status-success/30 bg-status-success-bg px-4 py-2.5 text-xs font-medium text-status-success">
+          {checkIcon}
+          <span>{actionNotice}</span>
         </div>
       ) : null}
 
@@ -332,7 +349,17 @@ export default function AkuntanDashboard() {
                           />
                         </td>
                         <td className="px-4 py-3 text-xs tabular-nums text-muted-foreground">
-                          {tx.payment?.reference ?? '—'}
+                          {tx.payment?.id ? (
+                            <button
+                              type="button"
+                              onClick={() => setReceiptPaymentId(tx.payment!.id)}
+                              className="cursor-pointer font-medium text-primary hover:underline"
+                            >
+                              {tx.payment.reference}
+                            </button>
+                          ) : (
+                            '—'
+                          )}
                         </td>
                         <td
                           className={
@@ -411,9 +438,11 @@ export default function AkuntanDashboard() {
             ) : (
               <div className="divide-y divide-border">
                 {purchaseRequests.data.map((pr) => (
-                  <div
+                  <button
                     key={pr.id}
-                    className="flex items-center justify-between gap-3 px-5 py-3.5"
+                    type="button"
+                    onClick={() => setReviewPrId(pr.id)}
+                    className="flex w-full cursor-pointer items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors hover:bg-secondary/40"
                   >
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium tabular-nums text-foreground">
@@ -426,7 +455,7 @@ export default function AkuntanDashboard() {
                     <span className="shrink-0 text-xs font-semibold tabular-nums text-foreground">
                       {formatRupiah(pr.estimated_total)}
                     </span>
-                  </div>
+                  </button>
                 ))}
               </div>
             )}
@@ -446,24 +475,52 @@ export default function AkuntanDashboard() {
               <p className="p-5 text-sm text-muted-foreground">Belum ada data penjualan produk.</p>
             ) : (
               <div className="divide-y divide-border">
-                {bestSellers.map((item) => (
-                  <div
-                    key={item.rank}
-                    className="flex items-center justify-between gap-3 px-5 py-3"
-                  >
-                    <span className="truncate text-sm text-foreground">
-                      {item.product?.name ?? 'Produk'}
-                    </span>
-                    <span className="shrink-0 text-xs font-medium tabular-nums text-muted-foreground">
-                      {formatNumber(item.total_quantity)} porsi
-                    </span>
-                  </div>
-                ))}
+                {bestSellers.map((item) =>
+                  item.product?.id ? (
+                    <button
+                      key={item.rank}
+                      type="button"
+                      onClick={() => setBestSellerProductId(item.product!.id)}
+                      className="flex w-full cursor-pointer items-center justify-between gap-3 px-5 py-3 text-left transition-colors hover:bg-secondary/40"
+                    >
+                      <span className="truncate text-sm text-foreground">
+                        {item.product.name}
+                      </span>
+                      <span className="shrink-0 text-xs font-medium tabular-nums text-muted-foreground">
+                        {formatNumber(item.total_quantity)} porsi
+                      </span>
+                    </button>
+                  ) : (
+                    <div
+                      key={item.rank}
+                      className="flex items-center justify-between gap-3 px-5 py-3"
+                    >
+                      <span className="truncate text-sm text-foreground">Produk</span>
+                      <span className="shrink-0 text-xs font-medium tabular-nums text-muted-foreground">
+                        {formatNumber(item.total_quantity)} porsi
+                      </span>
+                    </div>
+                  ),
+                )}
               </div>
             )}
           </section>
         </div>
       </div>
+      <PurchaseRequestReviewModal
+        prId={reviewPrId}
+        onClose={() => setReviewPrId(null)}
+        onCompleted={(message) => {
+          setActionNotice(message)
+          triggerRefresh()
+        }}
+      />
+      <BestSellerDetailModal
+        productId={bestSellerProductId}
+        period={period}
+        onClose={() => setBestSellerProductId(null)}
+      />
+      <ReceiptModal paymentId={receiptPaymentId} onClose={() => setReceiptPaymentId(null)} />
     </div>
   )
 }

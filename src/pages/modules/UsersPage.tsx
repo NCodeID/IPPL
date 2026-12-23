@@ -4,9 +4,11 @@ import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import AlertTriangle from 'lucide-react/icons/alert-triangle'
 import CheckCircle2 from 'lucide-react/icons/check-circle-2'
+import Info from 'lucide-react/icons/info'
 import Plus from 'lucide-react/icons/plus'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
 import Trash2 from 'lucide-react/icons/trash-2'
+import X from 'lucide-react/icons/x'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/Skeleton'
 import { StatusBadge } from '@/components/StatusBadge'
@@ -18,11 +20,13 @@ import { useUrlTab, type WorkspaceTabItem } from '@/hooks/useUrlTab'
 import {
   createRole,
   deleteRole,
+  fetchPermissionDetail,
   fetchPermissions,
   fetchRoles,
   registerUser,
   updateRole,
   type RbacPermission,
+  type RbacPermissionDetail,
   type RbacRole,
   type RegisteredUserResponse,
 } from '@/lib/adminApi'
@@ -80,6 +84,10 @@ export default function UsersPage() {
   const [creatingRole, setCreatingRole] = useState(false)
   const [roleNotice, setRoleNotice] = useState<string | null>(null)
   const [roleActionError, setRoleActionError] = useState<string | null>(null)
+
+  const [inspectedPerm, setInspectedPerm] = useState<RbacPermissionDetail | null>(null)
+  const [permDetailLoading, setPermDetailLoading] = useState(false)
+  const [permDetailError, setPermDetailError] = useState<string | null>(null)
 
   const {
     register,
@@ -185,6 +193,19 @@ export default function UsersPage() {
       setRoleActionError(extractApiErrorMessage(err, 'Gagal membuat role baru.'))
     } finally {
       setCreatingRole(false)
+    }
+  }
+
+  const handleInspectPermission = async (permissionId: number) => {
+    setPermDetailLoading(true)
+    setPermDetailError(null)
+    try {
+      const detail = await fetchPermissionDetail(permissionId)
+      setInspectedPerm(detail)
+    } catch (err) {
+      setPermDetailError(extractApiErrorMessage(err, 'Gagal memuat detail permission.'))
+    } finally {
+      setPermDetailLoading(false)
     }
   }
 
@@ -611,34 +632,92 @@ export default function UsersPage() {
                       {permissions.map((perm) => {
                         const checked = editPermissionIds.includes(perm.id)
                         return (
-                          <label
+                          <div
                             key={perm.id}
                             className={
                               checked
-                                ? 'flex cursor-pointer items-start gap-2.5 rounded-md border border-primary/40 bg-secondary/45 p-3 text-xs'
-                                : 'flex cursor-pointer items-start gap-2.5 rounded-md border border-border bg-card p-3 text-xs hover:bg-secondary/25'
+                                ? 'flex items-start justify-between gap-2 rounded-md border border-primary/40 bg-secondary/45 p-3 text-xs'
+                                : 'flex items-start justify-between gap-2 rounded-md border border-border bg-card p-3 text-xs hover:bg-secondary/25'
                             }
                           >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => togglePermission(perm.id)}
-                              className="mt-0.5 size-3.5 cursor-pointer accent-primary"
-                            />
-                            <span className="min-w-0">
-                              <span className="block font-semibold text-foreground">
-                                {perm.name}
-                              </span>
-                              {perm.description ? (
-                                <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                                  {perm.description}
+                            <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => togglePermission(perm.id)}
+                                className="mt-0.5 size-3.5 cursor-pointer accent-primary"
+                              />
+                              <span className="min-w-0">
+                                <span className="block font-semibold text-foreground">
+                                  {perm.name}
                                 </span>
-                              ) : null}
-                            </span>
-                          </label>
+                                {perm.description ? (
+                                  <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                                    {perm.description}
+                                  </span>
+                                ) : null}
+                              </span>
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => void handleInspectPermission(perm.id)}
+                              aria-label={`Lihat detail permission ${perm.name}`}
+                              className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground"
+                            >
+                              <Info className="size-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
                         )
                       })}
                     </div>
+
+                    {permDetailLoading || permDetailError || inspectedPerm ? (
+                      <div className="rounded-lg border border-border bg-secondary/35 p-3.5 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="font-semibold text-foreground">
+                              {permDetailLoading
+                                ? 'Memuat detail permission...'
+                                : (inspectedPerm?.name ?? 'Detail permission')}
+                            </p>
+                            {inspectedPerm?.description ? (
+                              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                                {inspectedPerm.description}
+                              </p>
+                            ) : null}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInspectedPerm(null)
+                              setPermDetailError(null)
+                            }}
+                            aria-label="Tutup detail permission"
+                            className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground"
+                          >
+                            <X className="size-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                        {permDetailError ? (
+                          <p className="mt-2 text-destructive">{permDetailError}</p>
+                        ) : !permDetailLoading && inspectedPerm ? (
+                          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11px] text-muted-foreground">
+                              Dimiliki role:
+                            </span>
+                            {inspectedPerm.roles && inspectedPerm.roles.length > 0 ? (
+                              inspectedPerm.roles.map((r) => (
+                                <StatusBadge key={r.id} variant="neutral" label={r.name} />
+                              ))
+                            ) : (
+                              <span className="text-[11px] text-muted-foreground">
+                                Belum digunakan role mana pun
+                              </span>
+                            )}
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
 
                   <div className="flex justify-end border-t border-border pt-4">

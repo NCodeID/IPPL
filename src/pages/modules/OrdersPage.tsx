@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import AlertTriangle from 'lucide-react/icons/alert-triangle'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
 import { KasirCheckoutTab } from '@/components/kasir/KasirCheckoutTab'
+import { KasirNewOrderTab } from '@/components/kasir/KasirNewOrderTab'
 import { OrderDetailModal } from '@/components/kasir/OrderDetailModal'
 import { ReceiptModal } from '@/components/kasir/ReceiptModal'
 import { PageHeader } from '@/components/PageHeader'
@@ -12,8 +13,10 @@ import { Button } from '@/components/ui/button'
 import { useUrlTab, type WorkspaceTabItem } from '@/hooks/useUrlTab'
 import {
   fetchCashierCheckout,
+  fetchOrderMonitor,
   isRequestCanceled,
   type CashierCheckoutResponse,
+  type OrderMonitorRow,
 } from '@/lib/dashboardApi'
 import { formatNumber, formatRupiah, formatShortTime } from '@/lib/format'
 import { extractApiErrorMessage } from '@/lib/kasirApi'
@@ -21,10 +24,11 @@ import { getOrderStatusMeta } from '@/lib/orderStatus'
 
 const ORDERS_TABS: readonly WorkspaceTabItem[] = [
   { id: 'monitor', label: 'Monitor pesanan' },
+  { id: 'new-order', label: 'Buat pesanan' },
   { id: 'checkout', label: 'Checkout kasir' },
 ]
 
-type MonitorStatusFilter = 'all' | 'pending' | 'cooking' | 'ready' | 'served'
+type MonitorStatusFilter = 'all' | 'pending' | 'cooking' | 'ready' | 'served' | 'completed'
 
 const STATUS_FILTERS: readonly { id: MonitorStatusFilter; label: string }[] = [
   { id: 'all', label: 'Semua' },
@@ -32,6 +36,7 @@ const STATUS_FILTERS: readonly { id: MonitorStatusFilter; label: string }[] = [
   { id: 'cooking', label: 'Dimasak' },
   { id: 'ready', label: 'Siap antar' },
   { id: 'served', label: 'Siap bayar' },
+  { id: 'completed', label: 'Selesai' },
 ]
 
 const alertIcon = <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
@@ -45,6 +50,7 @@ export default function OrdersPage() {
   const [monitorLoading, setMonitorLoading] = useState(true)
   const [monitorError, setMonitorError] = useState<string | null>(null)
   const [unpaidData, setUnpaidData] = useState<CashierCheckoutResponse | null>(null)
+  const [completedOrders, setCompletedOrders] = useState<OrderMonitorRow[]>([])
 
   const [initialCheckoutOrderId, setInitialCheckoutOrderId] = useState<number | null>(null)
   const [detailOrderId, setDetailOrderId] = useState<number | null>(null)
@@ -53,6 +59,8 @@ export default function OrdersPage() {
   const triggerRefresh = useCallback(() => {
     setRefreshTick((prev) => prev + 1)
   }, [])
+
+  const noop = useCallback(() => {}, [])
 
   const handleClearInitialOrder = useCallback(() => {
     setInitialCheckoutOrderId(null)
@@ -72,10 +80,16 @@ export default function OrdersPage() {
     setMonitorLoading(true)
     setMonitorError(null)
 
-    fetchCashierCheckout({ view: 'all_unpaid', per_page: 50 }, controller.signal)
-      .then((res) => {
-        if (!controller.signal.aborted) setUnpaidData(res)
-      })
+    const load =
+      statusFilter === 'completed'
+        ? fetchOrderMonitor({ status: 'completed', per_page: 50 }, controller.signal).then((res) => {
+            if (!controller.signal.aborted) setCompletedOrders(res.data)
+          })
+        : fetchCashierCheckout({ view: 'all_unpaid', per_page: 50 }, controller.signal).then((res) => {
+            if (!controller.signal.aborted) setUnpaidData(res)
+          })
+
+    load
       .catch((err) => {
         if (!controller.signal.aborted && !isRequestCanceled(err)) {
           setMonitorError(extractApiErrorMessage(err, 'Gagal memuat daftar pesanan aktif.'))
@@ -86,7 +100,7 @@ export default function OrdersPage() {
       })
 
     return () => controller.abort()
-  }, [activeTab, refreshTick])
+  }, [activeTab, statusFilter, refreshTick])
 
   const filteredOrders = useMemo(() => {
     const rows = unpaidData?.data ?? []
@@ -223,6 +237,57 @@ export default function OrdersPage() {
                 <Skeleton className="h-10 w-full" />
                 <Skeleton className="h-10 w-full" />
               </div>
+            ) : statusFilter === 'completed' ? (
+              completedOrders.length === 0 ? (
+                <div className="px-5 py-12 text-center text-sm text-muted-foreground">
+                  Belum ada pesanan selesai.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-border bg-secondary/45 text-xs font-medium text-muted-foreground">
+                      <tr>
+                        <th className="px-5 py-2.5">Order</th>
+                        <th className="px-4 py-2.5">Tipe &amp; Meja</th>
+                        <th className="px-4 py-2.5">Pelanggan</th>
+                        <th className="px-4 py-2.5">Status</th>
+                        <th className="px-4 py-2.5 text-right">Waktu</th>
+                        <th className="px-5 py-2.5 text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {completedOrders.map((order) => (
+                        <tr key={order.id} className="transition-colors hover:bg-secondary/35">
+                          <td className="px-5 py-3 font-semibold tabular-nums text-foreground">
+                            {order.order_number}
+                          </td>
+                          <td className="px-4 py-3 text-xs text-muted-foreground">
+                            {order.table_number !== null ? `Meja ${order.table_number}` : 'Takeaway'}
+                          </td>
+                          <td className="px-4 py-3 text-foreground">{order.customer_name}</td>
+                          <td className="px-4 py-3">
+                            <StatusBadge variant="success" label="Selesai" />
+                          </td>
+                          <td className="px-4 py-3 text-right text-xs tabular-nums text-ink-muted">
+                            {formatShortTime(order.created_at)}
+                          </td>
+                          <td className="px-5 py-3 text-right">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setDetailOrderId(order.id)}
+                              className="h-7 cursor-pointer rounded border-border bg-card px-2.5 text-xs font-medium text-foreground hover:bg-secondary"
+                            >
+                              Detail
+                            </Button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )
             ) : filteredOrders.length === 0 ? (
               <p className="p-8 text-center text-sm text-muted-foreground">
                 Tidak ada pesanan aktif sesuai filter saat ini.
@@ -303,6 +368,16 @@ export default function OrdersPage() {
             )}
           </section>
         </div>
+      ) : null}
+
+      {activeTab === 'new-order' ? (
+        <KasirNewOrderTab
+          requiresHold={false}
+          preselectedTable={null}
+          onClearPreselectedTable={noop}
+          onOrderCreated={triggerRefresh}
+          onGoToMonitor={() => setActiveTab('monitor')}
+        />
       ) : null}
 
       {activeTab === 'checkout' ? (
