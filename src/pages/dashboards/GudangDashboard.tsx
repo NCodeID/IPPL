@@ -1,16 +1,26 @@
 import { useCallback, useEffect, useState } from 'react'
 import AlertTriangle from 'lucide-react/icons/alert-triangle'
+import Plus from 'lucide-react/icons/plus'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
+import Trash2 from 'lucide-react/icons/trash-2'
+import X from 'lucide-react/icons/x'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/Skeleton'
 import { StatusBadge, type StatusBadgeVariant } from '@/components/StatusBadge'
 import { WorkspaceTabs } from '@/components/WorkspaceTabs'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { useUrlTab, type WorkspaceTabItem } from '@/hooks/useUrlTab'
 import {
+  adjustIngredientStock,
+  createPurchaseRequest,
+  fetchIngredients,
   fetchPurchaseRequestDetail,
   fetchSettlementDetail,
   fetchSettlementList,
+  submitPurchaseRequestSettlement,
+  type IngredientItem,
   type PurchaseRequestDetail,
   type SettlementDetail,
   type SettlementListItem,
@@ -25,6 +35,7 @@ import { formatNumber, formatRupiah, formatShortDateTime } from '@/lib/format'
 const GUDANG_TABS: readonly WorkspaceTabItem[] = [
   { id: 'purchase-requests', label: 'Purchase Request' },
   { id: 'settlements', label: 'Settlement Pembelian' },
+  { id: 'ingredients', label: 'Stok Bahan Baku' },
 ]
 
 type PrStatusFilter = 'all' | 'pending' | 'approved' | 'rejected'
@@ -59,6 +70,22 @@ export default function GudangDashboard() {
   const [settlementDetail, setSettlementDetail] = useState<SettlementDetail | null>(null)
   const [settlementDetailLoading, setSettlementDetailLoading] = useState(false)
 
+  const [ingredients, setIngredients] = useState<IngredientItem[]>([])
+  const [notice, setNotice] = useState<string | null>(null)
+  const [stockBusy, setStockBusy] = useState(false)
+
+  // Create PR modal
+  const [createPrOpen, setCreatePrOpen] = useState(false)
+  const [prNote, setPrNote] = useState('')
+  const [prRows, setPrRows] = useState<{ ingredient_id: number; estimated_quantity: string; estimated_price: string }[]>([])
+  const [prSaving, setPrSaving] = useState(false)
+
+  // Submit settlement modal
+  const [submitSettleOpen, setSubmitSettleOpen] = useState(false)
+  const [settleNote, setSettleNote] = useState('')
+  const [settleRows, setSettleRows] = useState<{ id: number; name: string; actual_quantity: string; actual_price: string }[]>([])
+  const [settleSaving, setSettleSaving] = useState(false)
+
   const triggerRefresh = useCallback(() => {
     setRefreshTick((prev) => prev + 1)
   }, [])
@@ -79,15 +106,19 @@ export default function GudangDashboard() {
               )
             },
           )
-        : fetchSettlementList({ status: settlementFilter, per_page: 25 }, controller.signal).then(
-            (res) => {
-              if (controller.signal.aborted) return
-              setSettlements(res.data)
-              setSelectedSettlementId((prev) =>
-                prev && res.data.some((s) => s.id === prev) ? prev : (res.data[0]?.id ?? null),
-              )
-            },
-          )
+        : activeTab === 'settlements'
+          ? fetchSettlementList({ status: settlementFilter, per_page: 25 }, controller.signal).then(
+              (res) => {
+                if (controller.signal.aborted) return
+                setSettlements(res.data)
+                setSelectedSettlementId((prev) =>
+                  prev && res.data.some((s) => s.id === prev) ? prev : (res.data[0]?.id ?? null),
+                )
+              },
+            )
+          : fetchIngredients({ per_page: 100 }, controller.signal).then((res) => {
+              if (!controller.signal.aborted) setIngredients(res.data)
+            })
 
     load
       .catch((err) => {
@@ -150,25 +181,139 @@ export default function GudangDashboard() {
     return () => controller.abort()
   }, [activeTab, selectedSettlementId, refreshTick])
 
+  const openCreatePr = async () => {
+    setCreatePrOpen(true)
+    setErrorMessage(null)
+    try {
+      const ingRes = ingredients.length > 0 ? { data: ingredients } : await fetchIngredients({ per_page: 100 })
+      setIngredients(ingRes.data)
+      if (prRows.length === 0 && ingRes.data.length > 0) {
+        const first = ingRes.data[0]
+        setPrRows([
+          {
+            ingredient_id: first.id,
+            estimated_quantity: '1',
+            estimated_price: String(first.unit_cost),
+          },
+        ])
+      }
+    } catch {
+      setErrorMessage('Gagal memuat daftar bahan baku.')
+    }
+  }
+
+  const handleCreatePr = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (prSaving || prRows.length === 0) return
+    setPrSaving(true)
+    setErrorMessage(null)
+    setNotice(null)
+    try {
+      const items = prRows.map((r) => ({
+        ingredient_id: r.ingredient_id,
+        estimated_quantity: Number.parseFloat(r.estimated_quantity) || 1,
+        estimated_price: Number.parseInt(r.estimated_price, 10) || 0,
+      }))
+      const res = await createPurchaseRequest({
+        ...(prNote.trim() ? { note: prNote.trim() } : {}),
+        items,
+      })
+      setNotice(`${res.message} (${res.data.request_number})`)
+      setCreatePrOpen(false)
+      setPrNote('')
+      setPrRows([])
+      triggerRefresh()
+    } catch {
+      setErrorMessage('Gagal membuat purchase request.')
+    } finally {
+      setPrSaving(false)
+    }
+  }
+
+  const openSubmitSettlement = (detail: PurchaseRequestDetail) => {
+    setSettleNote(detail.note ?? '')
+    setSettleRows(
+      detail.items.map((item) => ({
+        id: item.id,
+        name: item.ingredient?.name ?? 'Bahan',
+        actual_quantity: String(item.actual_quantity ?? item.estimated_quantity),
+        actual_price: String(item.actual_price ?? item.estimated_price),
+      })),
+    )
+    setSubmitSettleOpen(true)
+  }
+
+  const handleSubmitSettlement = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!prDetail || settleSaving) return
+    setSettleSaving(true)
+    setErrorMessage(null)
+    setNotice(null)
+    try {
+      const res = await submitPurchaseRequestSettlement(prDetail.id, {
+        ...(settleNote.trim() ? { note: settleNote.trim() } : {}),
+        items: settleRows.map((r) => ({
+          id: r.id,
+          actual_quantity: Number.parseFloat(r.actual_quantity) || 0,
+          actual_price: Number.parseInt(r.actual_price, 10) || 0,
+        })),
+      })
+      setNotice(res.message)
+      setSubmitSettleOpen(false)
+      triggerRefresh()
+    } catch {
+      setErrorMessage('Gagal mengirim realisasi settlement.')
+    } finally {
+      setSettleSaving(false)
+    }
+  }
+
+  const handleAdjustStock = async (ing: IngredientItem, delta: number) => {
+    if (stockBusy) return
+    setStockBusy(true)
+    setErrorMessage(null)
+    try {
+      const res = await adjustIngredientStock(ing.id, delta)
+      setIngredients((prev) => prev.map((item) => (item.id === ing.id ? res.data : item)))
+    } catch {
+      setErrorMessage('Gagal menyesuaikan stok bahan baku.')
+    } finally {
+      setStockBusy(false)
+    }
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Operasional gudang"
         subtitle="Pantau pengajuan pembelian bahan baku dan rincian penyelesaian settlement."
         actions={
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={loading}
-            onClick={triggerRefresh}
-            className="h-8 cursor-pointer gap-1.5 rounded-lg border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-secondary"
-          >
-            <span className={loading ? 'inline-flex animate-spin' : 'inline-flex'}>
-              <RefreshCw className="size-3.5" aria-hidden="true" />
-            </span>
-            <span>Muat ulang</span>
-          </Button>
+          <>
+            {activeTab === 'purchase-requests' ? (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => void openCreatePr()}
+                className="h-8 cursor-pointer gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
+              >
+                <Plus className="size-3.5" aria-hidden="true" />
+                <span>Buat PR</span>
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={loading}
+              onClick={triggerRefresh}
+              className="h-8 cursor-pointer gap-1.5 rounded-lg border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-secondary"
+            >
+              <span className={loading ? 'inline-flex animate-spin' : 'inline-flex'}>
+                <RefreshCw className="size-3.5" aria-hidden="true" />
+              </span>
+              <span>Muat ulang</span>
+            </Button>
+          </>
         }
       />
 
@@ -178,6 +323,12 @@ export default function GudangDashboard() {
         onChange={setActiveTab}
         ariaLabel="Workspace gudang"
       />
+
+      {notice ? (
+        <div className="rounded-lg border border-status-success/30 bg-status-success-bg px-4 py-2.5 text-xs font-medium text-status-success">
+          {notice}
+        </div>
+      ) : null}
 
       {errorMessage ? (
         <div
@@ -372,6 +523,17 @@ export default function GudangDashboard() {
                     </tfoot>
                   </table>
                 </div>
+
+                {prDetail.status === 'approved' ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => openSubmitSettlement(prDetail)}
+                    className="h-9 w-full cursor-pointer rounded-md bg-primary text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
+                  >
+                    Input Realisasi / Settlement
+                  </Button>
+                ) : null}
               </div>
             ) : (
               <p className="p-6 text-sm text-muted-foreground">
@@ -552,6 +714,304 @@ export default function GudangDashboard() {
               </p>
             )}
           </section>
+        </div>
+      ) : null}
+
+      {activeTab === 'ingredients' ? (
+        <section
+          role="tabpanel"
+          id="tabpanel-ingredients"
+          aria-labelledby="tab-ingredients"
+          className="overflow-hidden rounded-lg border border-border bg-card"
+        >
+          <div className="border-b border-border px-5 py-3.5">
+            <h2 className="text-sm font-semibold text-foreground">Stok Bahan Baku</h2>
+          </div>
+          {loading && ingredients.length === 0 ? (
+            <div className="space-y-2 p-5">
+              <Skeleton className="h-10 w-full" />
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-border bg-secondary/45 text-xs font-medium text-muted-foreground">
+                  <tr>
+                    <th className="px-5 py-2.5">Bahan</th>
+                    <th className="px-4 py-2.5 text-right">Harga/satuan</th>
+                    <th className="px-4 py-2.5 text-right">Stok</th>
+                    <th className="px-5 py-2.5 text-right">Penyesuaian</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {ingredients.map((ing) => (
+                    <tr key={ing.id} className="hover:bg-secondary/35">
+                      <td className="px-5 py-3 font-medium text-foreground">{ing.name}</td>
+                      <td className="px-4 py-3 text-right tabular-nums text-muted-foreground">
+                        {formatRupiah(ing.unit_cost)} / {ing.unit?.code ?? ''}
+                      </td>
+                      <td className="px-4 py-3 text-right font-semibold tabular-nums text-foreground">
+                        {formatNumber(ing.stock)} {ing.unit?.code ?? ''}
+                      </td>
+                      <td className="px-5 py-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={stockBusy}
+                            onClick={() => void handleAdjustStock(ing, -1)}
+                            className="h-7 cursor-pointer px-2 text-xs"
+                          >
+                            -1
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={stockBusy}
+                            onClick={() => void handleAdjustStock(ing, 1)}
+                            className="h-7 cursor-pointer px-2 text-xs"
+                          >
+                            +1
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ) : null}
+
+      {createPrOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !prSaving && setCreatePrOpen(false)}
+        >
+          <form
+            onSubmit={handleCreatePr}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg space-y-4 rounded-xl border border-border bg-card p-5 shadow-xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold text-foreground">Buat Purchase Request</h2>
+              <button
+                type="button"
+                onClick={() => setCreatePrOpen(false)}
+                className="inline-flex size-7 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-secondary"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="max-h-64 space-y-2 overflow-y-auto">
+              {prRows.map((row, idx) => (
+                <div key={idx} className="flex items-center gap-2">
+                  <select
+                    value={row.ingredient_id}
+                    onChange={(e) => {
+                      const id = Number(e.target.value)
+                      const ing = ingredients.find((i) => i.id === id)
+                      setPrRows((prev) =>
+                        prev.map((r, i) =>
+                          i === idx
+                            ? {
+                                ...r,
+                                ingredient_id: id,
+                                estimated_price: ing ? String(ing.unit_cost) : r.estimated_price,
+                              }
+                            : r,
+                        ),
+                      )
+                    }}
+                    className="h-8 flex-1 rounded-md border border-input bg-card px-2 text-xs"
+                  >
+                    {ingredients.map((ing) => (
+                      <option key={ing.id} value={ing.id}>
+                        {ing.name} ({ing.unit?.code ?? ''})
+                      </option>
+                    ))}
+                  </select>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    value={row.estimated_quantity}
+                    onChange={(e) =>
+                      setPrRows((prev) =>
+                        prev.map((r, i) =>
+                          i === idx ? { ...r, estimated_quantity: e.target.value } : r,
+                        ),
+                      )
+                    }
+                    placeholder="Qty"
+                    className="h-8 w-20 bg-card text-xs"
+                  />
+                  <Input
+                    type="number"
+                    min={0}
+                    value={row.estimated_price}
+                    onChange={(e) =>
+                      setPrRows((prev) =>
+                        prev.map((r, i) =>
+                          i === idx ? { ...r, estimated_price: e.target.value } : r,
+                        ),
+                      )
+                    }
+                    placeholder="Harga"
+                    className="h-8 w-24 bg-card text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setPrRows((prev) => prev.filter((_, i) => i !== idx))}
+                    className="inline-flex size-8 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-status-error-bg hover:text-destructive"
+                  >
+                    <Trash2 className="size-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              ))}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={ingredients.length === 0}
+                onClick={() =>
+                  setPrRows((prev) => [
+                    ...prev,
+                    {
+                      ingredient_id: ingredients[0]?.id ?? 0,
+                      estimated_quantity: '1',
+                      estimated_price: String(ingredients[0]?.unit_cost ?? 0),
+                    },
+                  ])
+                }
+                className="h-8 cursor-pointer gap-1 text-xs"
+              >
+                <Plus className="size-3.5" aria-hidden="true" />
+                <span>Tambah item</span>
+              </Button>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Catatan (opsional)</Label>
+              <Input
+                value={prNote}
+                onChange={(e) => setPrNote(e.target.value)}
+                placeholder="cth. Restock mingguan dapur"
+                className="h-9 bg-card text-sm"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setCreatePrOpen(false)}
+                className="h-9 cursor-pointer px-4 text-xs"
+              >
+                Batal
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={prSaving || prRows.length === 0}
+                className="h-9 cursor-pointer bg-primary px-4 text-xs font-semibold text-primary-foreground"
+              >
+                {prSaving ? 'Mengirim...' : 'Kirim PR'}
+              </Button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+
+      {submitSettleOpen && prDetail ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !settleSaving && setSubmitSettleOpen(false)}
+        >
+          <form
+            onSubmit={handleSubmitSettlement}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg space-y-4 rounded-xl border border-border bg-card p-5 shadow-xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold text-foreground">
+                Input Realisasi — {prDetail.request_number}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setSubmitSettleOpen(false)}
+                className="inline-flex size-7 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-secondary"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="max-h-64 space-y-2 overflow-y-auto">
+              {settleRows.map((row, idx) => (
+                <div key={row.id} className="flex items-center gap-2 text-xs">
+                  <span className="flex-1 truncate font-medium text-foreground">{row.name}</span>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={row.actual_quantity}
+                    onChange={(e) =>
+                      setSettleRows((prev) =>
+                        prev.map((r, i) =>
+                          i === idx ? { ...r, actual_quantity: e.target.value } : r,
+                        ),
+                      )
+                    }
+                    className="h-8 w-20 bg-card text-xs"
+                  />
+                  <Input
+                    type="number"
+                    min={0}
+                    value={row.actual_price}
+                    onChange={(e) =>
+                      setSettleRows((prev) =>
+                        prev.map((r, i) =>
+                          i === idx ? { ...r, actual_price: e.target.value } : r,
+                        ),
+                      )
+                    }
+                    className="h-8 w-24 bg-card text-xs"
+                  />
+                </div>
+              ))}
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Catatan nota (opsional)</Label>
+              <Input
+                value={settleNote}
+                onChange={(e) => setSettleNote(e.target.value)}
+                className="h-9 bg-card text-sm"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setSubmitSettleOpen(false)}
+                className="h-9 cursor-pointer px-4 text-xs"
+              >
+                Batal
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={settleSaving}
+                className="h-9 cursor-pointer bg-primary px-4 text-xs font-semibold text-primary-foreground"
+              >
+                {settleSaving ? 'Mengirim...' : 'Kirim Settlement'}
+              </Button>
+            </div>
+          </form>
         </div>
       ) : null}
     </div>
