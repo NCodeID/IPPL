@@ -19,7 +19,6 @@
 <p>
   <a href="#app-preview">App Preview</a> •
   <a href="#key-features">Key Features</a> •
-  <a href="#workflow--architecture">Workflow &amp; Architecture</a> •
   <a href="#rbac-matrix">RBAC Matrix</a> •
   <a href="#quick-start">Quick Start</a> •
   <a href="#api-reference">API Reference</a> •
@@ -98,20 +97,6 @@
   - Daily sales reports and best-selling menu analytics.
 - **Role-Based Access**:
   - One `/dashboard` route that adapts automatically to each of the 6 staff roles, with full User, Role, and Permission management.
-
----
-
-## Workflow & Architecture
-
-```mermaid
-flowchart LR
-    K["Cashier / Runner<br/>Hold Table & Place Order"] --> D["Kitchen<br/>Cook & Mark Ready"]
-    D --> R["Runner / Cashier<br/>Serve to Table"]
-    R --> P["Cashier / Admin<br/>Cash or QRIS Payment"]
-    P --> A["Accountant & Admin<br/>Cash Ledger & Reports"]
-    G["Warehouse<br/>Purchase Request & Settlement"] --> A
-    A --> I["Stock Updated<br/>Menu Availability Synced"]
-```
 
 ---
 
