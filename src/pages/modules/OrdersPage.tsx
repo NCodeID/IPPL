@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import AlertTriangle from 'lucide-react/icons/alert-triangle'
+import Plus from 'lucide-react/icons/plus'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
+import Trash2 from 'lucide-react/icons/trash-2'
 import { KasirCheckoutTab } from '@/components/kasir/KasirCheckoutTab'
 import { KasirNewOrderTab } from '@/components/kasir/KasirNewOrderTab'
 import { OrderDetailModal } from '@/components/kasir/OrderDetailModal'
@@ -10,13 +12,17 @@ import { Skeleton } from '@/components/Skeleton'
 import { StatusBadge } from '@/components/StatusBadge'
 import { WorkspaceTabs } from '@/components/WorkspaceTabs'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { useUrlTab, type WorkspaceTabItem } from '@/hooks/useUrlTab'
+import { createTable, deleteTable, updateTable } from '@/lib/adminApi'
 import {
   fetchCashierCheckout,
   fetchOrderMonitor,
+  fetchTables,
   isRequestCanceled,
   type CashierCheckoutResponse,
   type OrderMonitorRow,
+  type TableItem,
 } from '@/lib/dashboardApi'
 import { formatNumber, formatRupiah, formatShortTime } from '@/lib/format'
 import { extractApiErrorMessage } from '@/lib/kasirApi'
@@ -26,6 +32,7 @@ const ORDERS_TABS: readonly WorkspaceTabItem[] = [
   { id: 'monitor', label: 'Monitor pesanan' },
   { id: 'new-order', label: 'Buat pesanan' },
   { id: 'checkout', label: 'Checkout kasir' },
+  { id: 'tables', label: 'Kelola meja' },
 ]
 
 type MonitorStatusFilter = 'all' | 'pending' | 'cooking' | 'ready' | 'served' | 'completed'
@@ -55,6 +62,14 @@ export default function OrdersPage() {
   const [initialCheckoutOrderId, setInitialCheckoutOrderId] = useState<number | null>(null)
   const [detailOrderId, setDetailOrderId] = useState<number | null>(null)
   const [receiptPaymentId, setReceiptPaymentId] = useState<number | null>(null)
+
+  const [tables, setTables] = useState<TableItem[]>([])
+  const [tablesLoading, setTablesLoading] = useState(false)
+  const [newTableNumber, setNewTableNumber] = useState('')
+  const [newTableCapacity, setNewTableCapacity] = useState('4')
+  const [tableBusy, setTableBusy] = useState(false)
+  const [tableNotice, setTableNotice] = useState<string | null>(null)
+  const [tableError, setTableError] = useState<string | null>(null)
 
   const triggerRefresh = useCallback(() => {
     setRefreshTick((prev) => prev + 1)
@@ -101,6 +116,78 @@ export default function OrdersPage() {
 
     return () => controller.abort()
   }, [activeTab, statusFilter, refreshTick])
+
+  useEffect(() => {
+    if (activeTab !== 'tables') return
+    const controller = new AbortController()
+    setTablesLoading(true)
+    setTableError(null)
+    fetchTables({ per_page: 100 }, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) setTables(res.data)
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted && !isRequestCanceled(err)) {
+          setTableError(extractApiErrorMessage(err, 'Gagal memuat daftar meja.'))
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setTablesLoading(false)
+      })
+    return () => controller.abort()
+  }, [activeTab, refreshTick])
+
+  const handleCreateTable = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (tableBusy) return
+    const num = Number.parseInt(newTableNumber, 10)
+    const cap = Number.parseInt(newTableCapacity, 10)
+    if (!num || num < 1 || !cap || cap < 1) return
+    setTableBusy(true)
+    setTableError(null)
+    setTableNotice(null)
+    try {
+      const res = await createTable({ number: num, capacity: cap })
+      setTableNotice(res.message)
+      setNewTableNumber('')
+      triggerRefresh()
+    } catch (err) {
+      setTableError(extractApiErrorMessage(err, 'Gagal menambahkan meja.'))
+    } finally {
+      setTableBusy(false)
+    }
+  }
+
+  const handleUpdateTableCapacity = async (table: TableItem, delta: number) => {
+    const nextCap = Math.max(1, table.capacity + delta)
+    if (tableBusy || nextCap === table.capacity) return
+    setTableBusy(true)
+    setTableError(null)
+    try {
+      const res = await updateTable(table.id, { capacity: nextCap })
+      setTables((prev) => prev.map((t) => (t.id === table.id ? res.data : t)))
+    } catch (err) {
+      setTableError(extractApiErrorMessage(err, 'Gagal memperbarui kapasitas meja.'))
+    } finally {
+      setTableBusy(false)
+    }
+  }
+
+  const handleDeleteTable = async (table: TableItem) => {
+    if (tableBusy) return
+    setTableBusy(true)
+    setTableError(null)
+    setTableNotice(null)
+    try {
+      const res = await deleteTable(table.id)
+      setTableNotice(res.message)
+      triggerRefresh()
+    } catch (err) {
+      setTableError(extractApiErrorMessage(err, 'Gagal menghapus meja.'))
+    } finally {
+      setTableBusy(false)
+    }
+  }
 
   const filteredOrders = useMemo(() => {
     const rows = unpaidData?.data ?? []
@@ -389,6 +476,137 @@ export default function OrdersPage() {
           onOpenReceipt={setReceiptPaymentId}
           onLoadingChange={setCheckoutLoading}
         />
+      ) : null}
+
+      {activeTab === 'tables' ? (
+        <section
+          role="tabpanel"
+          id="tabpanel-tables"
+          aria-labelledby="tab-tables"
+          className="space-y-4"
+        >
+          {tableNotice ? (
+            <div className="rounded-lg border border-status-success/30 bg-status-success-bg px-4 py-2.5 text-xs font-medium text-status-success">
+              {tableNotice}
+            </div>
+          ) : null}
+          {tableError ? (
+            <div
+              role="alert"
+              className="rounded-lg border border-destructive/30 bg-status-error-bg px-4 py-3 text-xs text-destructive"
+            >
+              {tableError}
+            </div>
+          ) : null}
+
+          <form
+            onSubmit={handleCreateTable}
+            className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-4"
+          >
+            <Input
+              required
+              type="number"
+              min={1}
+              value={newTableNumber}
+              onChange={(e) => setNewTableNumber(e.target.value)}
+              placeholder="Nomor meja (cth. 7)"
+              aria-label="Nomor meja baru"
+              className="h-9 w-40 bg-card text-sm"
+            />
+            <Input
+              required
+              type="number"
+              min={1}
+              max={50}
+              value={newTableCapacity}
+              onChange={(e) => setNewTableCapacity(e.target.value)}
+              placeholder="Kapasitas"
+              aria-label="Kapasitas meja baru"
+              className="h-9 w-28 bg-card text-sm"
+            />
+            <Button
+              type="submit"
+              size="sm"
+              disabled={tableBusy || !newTableNumber}
+              className="h-9 cursor-pointer gap-1.5 rounded-md bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
+            >
+              <Plus className="size-3.5" aria-hidden="true" />
+              <span>Tambah Meja</span>
+            </Button>
+          </form>
+
+          <div className="overflow-hidden rounded-lg border border-border bg-card">
+            {tablesLoading && tables.length === 0 ? (
+              <div className="space-y-2 p-5">
+                <Skeleton className="h-10 w-full" />
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-border bg-secondary/45 text-xs font-medium text-muted-foreground">
+                    <tr>
+                      <th className="px-5 py-2.5">Meja</th>
+                      <th className="px-4 py-2.5">Kapasitas</th>
+                      <th className="px-4 py-2.5">Status</th>
+                      <th className="px-5 py-2.5 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {tables.map((t) => (
+                      <tr key={t.id} className="hover:bg-secondary/35">
+                        <td className="px-5 py-3 font-semibold tabular-nums text-foreground">
+                          Meja {t.number}
+                        </td>
+                        <td className="px-4 py-3 text-xs tabular-nums text-foreground">
+                          {t.capacity} orang
+                        </td>
+                        <td className="px-4 py-3">
+                          <StatusBadge
+                            variant={t.status === 'available' ? 'success' : 'warning'}
+                            label={t.status === 'available' ? 'Tersedia' : 'Terisi'}
+                          />
+                        </td>
+                        <td className="px-5 py-3 text-right">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={tableBusy}
+                              onClick={() => void handleUpdateTableCapacity(t, -1)}
+                              className="h-7 cursor-pointer px-2 text-xs"
+                            >
+                              -1
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={tableBusy}
+                              onClick={() => void handleUpdateTableCapacity(t, 1)}
+                              className="h-7 cursor-pointer px-2 text-xs"
+                            >
+                              +1
+                            </Button>
+                            <button
+                              type="button"
+                              disabled={tableBusy}
+                              onClick={() => void handleDeleteTable(t)}
+                              aria-label={`Hapus meja ${t.number}`}
+                              className="inline-flex size-7 cursor-pointer items-center justify-center rounded border border-border bg-card text-muted-foreground hover:bg-status-error-bg hover:text-destructive"
+                            >
+                              <Trash2 className="size-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </section>
       ) : null}
 
       <OrderDetailModal orderId={detailOrderId} onClose={() => setDetailOrderId(null)} />

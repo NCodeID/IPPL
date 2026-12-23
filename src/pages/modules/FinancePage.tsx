@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import AlertTriangle from 'lucide-react/icons/alert-triangle'
+import Plus from 'lucide-react/icons/plus'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
+import X from 'lucide-react/icons/x'
 import { KasirHistoryTab } from '@/components/kasir/KasirHistoryTab'
 import { ReceiptModal } from '@/components/kasir/ReceiptModal'
 import { PageHeader } from '@/components/PageHeader'
@@ -8,7 +10,14 @@ import { Skeleton } from '@/components/Skeleton'
 import { StatusBadge } from '@/components/StatusBadge'
 import { WorkspaceTabs } from '@/components/WorkspaceTabs'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { useUrlTab, type WorkspaceTabItem } from '@/hooks/useUrlTab'
+import {
+  createCashTransaction,
+  fetchCashCategories,
+  type CashCategoryItem,
+} from '@/lib/adminApi'
 import {
   fetchFinanceSummary,
   fetchFinanceTransactions,
@@ -54,9 +63,58 @@ export default function FinancePage() {
   const [transactions, setTransactions] = useState<FinanceTransactionRow[]>([])
   const [receiptPaymentId, setReceiptPaymentId] = useState<number | null>(null)
 
+  const [cashModalOpen, setCashModalOpen] = useState(false)
+  const [cashCategories, setCashCategories] = useState<CashCategoryItem[]>([])
+  const [cashCatId, setCashCatId] = useState<number | ''>('')
+  const [cashAmount, setCashAmount] = useState('')
+  const [cashDesc, setCashDesc] = useState('')
+  const [cashSaving, setCashSaving] = useState(false)
+  const [cashNotice, setCashNotice] = useState<string | null>(null)
+
   const triggerRefresh = useCallback(() => {
     setRefreshTick((prev) => prev + 1)
   }, [])
+
+  const openCashModal = useCallback(async () => {
+    setCashModalOpen(true)
+    setErrorMessage(null)
+    try {
+      const cats = await fetchCashCategories()
+      setCashCategories(cats)
+      if (cats.length > 0 && cashCatId === '') setCashCatId(cats[0].id)
+    } catch (err) {
+      setErrorMessage(extractApiErrorMessage(err, 'Gagal memuat kategori kas.'))
+    }
+  }, [cashCatId])
+
+  const handleCreateCash = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (cashSaving || !cashCatId) return
+    const amountNum = Number.parseInt(cashAmount.replace(/\D/g, ''), 10)
+    if (Number.isNaN(amountNum) || amountNum < 1) {
+      setErrorMessage('Nominal transaksi kas harus minimal Rp 1.')
+      return
+    }
+    setCashSaving(true)
+    setErrorMessage(null)
+    setCashNotice(null)
+    try {
+      const res = await createCashTransaction({
+        cash_category_id: Number(cashCatId),
+        amount: amountNum,
+        description: cashDesc.trim(),
+      })
+      setCashNotice(res.message)
+      setCashAmount('')
+      setCashDesc('')
+      setCashModalOpen(false)
+      triggerRefresh()
+    } catch (err) {
+      setErrorMessage(extractApiErrorMessage(err, 'Gagal mencatat transaksi kas.'))
+    } finally {
+      setCashSaving(false)
+    }
+  }
 
   useEffect(() => {
     if (activeTab !== 'cash') return
@@ -104,30 +162,41 @@ export default function FinancePage() {
         actions={
           <>
             {activeTab === 'cash' ? (
-              <div
-                role="group"
-                aria-label="Filter periode keuangan"
-                className="inline-flex items-center rounded-lg border border-border bg-card p-1"
-              >
-                {PERIOD_OPTIONS.map((option) => {
-                  const active = option.id === period
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      onClick={() => setPeriod(option.id)}
-                      aria-pressed={active}
-                      className={
-                        active
-                          ? 'cursor-pointer rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground transition-colors'
-                          : 'cursor-pointer rounded-md px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground'
-                      }
-                    >
-                      {option.label}
-                    </button>
-                  )
-                })}
-              </div>
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void openCashModal()}
+                  className="h-8 cursor-pointer gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
+                >
+                  <Plus className="size-3.5" aria-hidden="true" />
+                  <span>Catat Transaksi</span>
+                </Button>
+                <div
+                  role="group"
+                  aria-label="Filter periode keuangan"
+                  className="inline-flex items-center rounded-lg border border-border bg-card p-1"
+                >
+                  {PERIOD_OPTIONS.map((option) => {
+                    const active = option.id === period
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        onClick={() => setPeriod(option.id)}
+                        aria-pressed={active}
+                        className={
+                          active
+                            ? 'cursor-pointer rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground transition-colors'
+                            : 'cursor-pointer rounded-md px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground'
+                        }
+                      >
+                        {option.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              </>
             ) : null}
             <Button
               type="button"
@@ -152,6 +221,12 @@ export default function FinancePage() {
         onChange={setActiveTab}
         ariaLabel="Tab keuangan"
       />
+
+      {cashNotice ? (
+        <div className="rounded-lg border border-status-success/30 bg-status-success-bg px-4 py-2.5 text-xs font-medium text-status-success">
+          {cashNotice}
+        </div>
+      ) : null}
 
       {activeTab === 'cash' ? (
         <div
@@ -350,6 +425,91 @@ export default function FinancePage() {
       ) : null}
 
       <ReceiptModal paymentId={receiptPaymentId} onClose={() => setReceiptPaymentId(null)} />
+
+      {cashModalOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !cashSaving && setCashModalOpen(false)}
+        >
+          <form
+            onSubmit={handleCreateCash}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md space-y-4 rounded-xl border border-border bg-card p-5 shadow-xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold text-foreground">Catat Transaksi Kas</h2>
+              <button
+                type="button"
+                onClick={() => setCashModalOpen(false)}
+                className="inline-flex size-7 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-secondary"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <Label className="text-xs">Kategori kas</Label>
+                <select
+                  required
+                  value={cashCatId}
+                  onChange={(e) => setCashCatId(Number(e.target.value))}
+                  className="h-9 w-full rounded-md border border-input bg-card px-3 text-sm"
+                >
+                  {cashCategories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.type === 'in' ? '[Masuk] ' : '[Keluar] '}
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Nominal (Rp)</Label>
+                <Input
+                  required
+                  type="number"
+                  min={1}
+                  value={cashAmount}
+                  onChange={(e) => setCashAmount(e.target.value)}
+                  placeholder="cth. 150000"
+                  className="h-9 bg-card text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Keterangan</Label>
+                <Input
+                  required
+                  value={cashDesc}
+                  onChange={(e) => setCashDesc(e.target.value)}
+                  placeholder="cth. Pembelian gas LPG dapur"
+                  className="h-9 bg-card text-sm"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setCashModalOpen(false)}
+                className="h-9 cursor-pointer px-4 text-xs"
+              >
+                Batal
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={cashSaving}
+                className="h-9 cursor-pointer bg-primary px-4 text-xs font-semibold text-primary-foreground"
+              >
+                {cashSaving ? 'Menyimpan...' : 'Simpan'}
+              </Button>
+            </div>
+          </form>
+        </div>
+      ) : null}
     </div>
   )
 }
