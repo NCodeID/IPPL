@@ -1,20 +1,121 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import AlertTriangle from 'lucide-react/icons/alert-triangle'
+import RefreshCw from 'lucide-react/icons/refresh-cw'
+import { KasirCheckoutTab } from '@/components/kasir/KasirCheckoutTab'
+import { OrderDetailModal } from '@/components/kasir/OrderDetailModal'
+import { ReceiptModal } from '@/components/kasir/ReceiptModal'
 import { PageHeader } from '@/components/PageHeader'
+import { Skeleton } from '@/components/Skeleton'
+import { StatusBadge } from '@/components/StatusBadge'
 import { WorkspaceTabs } from '@/components/WorkspaceTabs'
+import { Button } from '@/components/ui/button'
 import { useUrlTab, type WorkspaceTabItem } from '@/hooks/useUrlTab'
+import {
+  fetchCashierCheckout,
+  isRequestCanceled,
+  type CashierCheckoutResponse,
+} from '@/lib/dashboardApi'
+import { formatNumber, formatRupiah, formatShortTime } from '@/lib/format'
+import { extractApiErrorMessage } from '@/lib/kasirApi'
+import { getOrderStatusMeta } from '@/lib/orderStatus'
 
 const ORDERS_TABS: readonly WorkspaceTabItem[] = [
   { id: 'monitor', label: 'Monitor pesanan' },
   { id: 'checkout', label: 'Checkout kasir' },
 ]
 
+type MonitorStatusFilter = 'all' | 'pending' | 'cooking' | 'ready' | 'served'
+
+const STATUS_FILTERS: readonly { id: MonitorStatusFilter; label: string }[] = [
+  { id: 'all', label: 'Semua' },
+  { id: 'pending', label: 'Menunggu' },
+  { id: 'cooking', label: 'Dimasak' },
+  { id: 'ready', label: 'Siap antar' },
+  { id: 'served', label: 'Siap bayar' },
+]
+
+const alertIcon = <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+
 export default function OrdersPage() {
   const [activeTab, setActiveTab] = useUrlTab(ORDERS_TABS)
+  const [refreshTick, setRefreshTick] = useState(0)
+  const [checkoutLoading, setCheckoutLoading] = useState(false)
+
+  const [statusFilter, setStatusFilter] = useState<MonitorStatusFilter>('all')
+  const [monitorLoading, setMonitorLoading] = useState(true)
+  const [monitorError, setMonitorError] = useState<string | null>(null)
+  const [unpaidData, setUnpaidData] = useState<CashierCheckoutResponse | null>(null)
+
+  const [initialCheckoutOrderId, setInitialCheckoutOrderId] = useState<number | null>(null)
+  const [detailOrderId, setDetailOrderId] = useState<number | null>(null)
+  const [receiptPaymentId, setReceiptPaymentId] = useState<number | null>(null)
+
+  const triggerRefresh = useCallback(() => {
+    setRefreshTick((prev) => prev + 1)
+  }, [])
+
+  const handleClearInitialOrder = useCallback(() => {
+    setInitialCheckoutOrderId(null)
+  }, [])
+
+  const handleGoToCheckout = useCallback(
+    (orderId: number) => {
+      setInitialCheckoutOrderId(orderId)
+      setActiveTab('checkout')
+    },
+    [setActiveTab],
+  )
+
+  useEffect(() => {
+    if (activeTab !== 'monitor') return
+    const controller = new AbortController()
+    setMonitorLoading(true)
+    setMonitorError(null)
+
+    fetchCashierCheckout({ view: 'all_unpaid', per_page: 50 }, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) setUnpaidData(res)
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted && !isRequestCanceled(err)) {
+          setMonitorError(extractApiErrorMessage(err, 'Gagal memuat daftar pesanan aktif.'))
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setMonitorLoading(false)
+      })
+
+    return () => controller.abort()
+  }, [activeTab, refreshTick])
+
+  const filteredOrders = useMemo(() => {
+    const rows = unpaidData?.data ?? []
+    if (statusFilter === 'all') return rows
+    return rows.filter((row) => row.status === statusFilter)
+  }, [unpaidData, statusFilter])
+
+  const isBusy = activeTab === 'monitor' ? monitorLoading : checkoutLoading
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Pesanan & Checkout"
         subtitle="Pantau antrean pesanan aktif dan kelola transaksi checkout kasir."
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={isBusy}
+            onClick={triggerRefresh}
+            className="h-8 cursor-pointer gap-1.5 rounded-lg border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-secondary"
+          >
+            <span className={isBusy ? 'inline-flex animate-spin' : 'inline-flex'}>
+              <RefreshCw className="size-3.5" aria-hidden="true" />
+            </span>
+            <span>Muat ulang</span>
+          </Button>
+        }
       />
 
       <WorkspaceTabs
@@ -25,42 +126,198 @@ export default function OrdersPage() {
       />
 
       {activeTab === 'monitor' ? (
-        <section
+        <div
           role="tabpanel"
           id="tabpanel-monitor"
           aria-labelledby="tab-monitor"
-          className="overflow-hidden rounded-lg border border-border bg-card"
+          className="space-y-4"
         >
-          <div className="border-b border-border bg-secondary/50 px-5 py-3.5">
-            <h2 className="text-sm font-semibold text-foreground">Monitor pesanan aktif</h2>
-          </div>
-          <div className="p-6">
-            <p className="text-sm text-muted-foreground">
-              Pantau seluruh pesanan yang sedang diproses di dapur maupun siap diantar ke meja
-              pelanggan.
-            </p>
-          </div>
-        </section>
+          {monitorError ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-status-error-bg px-4 py-3 text-sm text-destructive"
+            >
+              <div className="flex items-center gap-2">
+                {alertIcon}
+                <span>{monitorError}</span>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={triggerRefresh}
+                className="h-7 cursor-pointer rounded-md border-destructive/30 bg-card px-2.5 text-xs font-medium text-destructive"
+              >
+                Coba lagi
+              </Button>
+            </div>
+          ) : null}
+
+          <section
+            aria-label="Ringkasan pesanan aktif"
+            className="grid divide-y divide-border overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-3 sm:divide-x sm:divide-y-0"
+          >
+            <div className="p-4">
+              <p className="text-xs font-medium text-muted-foreground">Total belum lunas</p>
+              <p className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
+                {formatNumber(unpaidData?.summary.all_unpaid.count ?? 0)}
+              </p>
+              <p className="mt-1 text-xs tabular-nums text-ink-muted">
+                Estimasi {formatRupiah(unpaidData?.summary.all_unpaid.preview_total ?? 0)}
+              </p>
+            </div>
+            <div className="p-4">
+              <p className="text-xs font-medium text-muted-foreground">Siap bayar</p>
+              <p className="mt-1 text-2xl font-semibold tabular-nums text-status-success">
+                {formatNumber(unpaidData?.summary.served.count ?? 0)}
+              </p>
+              <p className="mt-1 text-xs tabular-nums text-ink-muted">
+                Estimasi {formatRupiah(unpaidData?.summary.served.preview_total ?? 0)}
+              </p>
+            </div>
+            <div className="p-4">
+              <p className="text-xs font-medium text-muted-foreground">Siap diproses kasir</p>
+              <p className="mt-1 text-2xl font-semibold tabular-nums text-primary">
+                {formatNumber(unpaidData?.summary.ready_to_initiate.count ?? 0)}
+              </p>
+              <p className="mt-1 text-xs tabular-nums text-ink-muted">
+                Estimasi {formatRupiah(unpaidData?.summary.ready_to_initiate.preview_total ?? 0)}
+              </p>
+            </div>
+          </section>
+
+          <section className="overflow-hidden rounded-lg border border-border bg-card">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-foreground">
+                Antrean pesanan aktif ({filteredOrders.length})
+              </h2>
+              <div
+                role="group"
+                aria-label="Filter status pesanan"
+                className="inline-flex flex-wrap items-center rounded-lg border border-border bg-secondary/60 p-0.5"
+              >
+                {STATUS_FILTERS.map((filter) => {
+                  const active = filter.id === statusFilter
+                  return (
+                    <button
+                      key={filter.id}
+                      type="button"
+                      onClick={() => setStatusFilter(filter.id)}
+                      aria-pressed={active}
+                      className={
+                        active
+                          ? 'cursor-pointer rounded-md bg-card px-3 py-1 text-xs font-semibold text-primary shadow-xs'
+                          : 'cursor-pointer rounded-md px-3 py-1 text-xs font-medium text-muted-foreground hover:text-foreground'
+                      }
+                    >
+                      {filter.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {monitorLoading && !unpaidData ? (
+              <div className="space-y-3 p-5">
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+              </div>
+            ) : filteredOrders.length === 0 ? (
+              <p className="p-8 text-center text-sm text-muted-foreground">
+                Tidak ada pesanan aktif sesuai filter saat ini.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-border bg-secondary/45 text-xs font-medium text-muted-foreground">
+                    <tr>
+                      <th className="px-5 py-2.5">No. Order</th>
+                      <th className="px-4 py-2.5">Meja / Tipe</th>
+                      <th className="px-4 py-2.5">Pelanggan</th>
+                      <th className="px-4 py-2.5">Status</th>
+                      <th className="px-4 py-2.5 text-right">Estimasi</th>
+                      <th className="px-4 py-2.5 text-right">Masuk</th>
+                      <th className="px-5 py-2.5 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {filteredOrders.map((order) => {
+                      const statusMeta = getOrderStatusMeta(order.status)
+                      const canCheckout =
+                        order.can_initiate_payment || order.payment_in_progress
+                      return (
+                        <tr key={order.id} className="hover:bg-secondary/35">
+                          <td className="px-5 py-3 font-medium tabular-nums text-foreground">
+                            {order.order_number}
+                          </td>
+                          <td className="px-4 py-3 text-muted-foreground">
+                            {order.table ? `Meja ${order.table.number}` : 'Takeaway'}
+                          </td>
+                          <td className="px-4 py-3 text-foreground">
+                            {order.customer_name ?? '—'}
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <StatusBadge variant={statusMeta.variant} label={statusMeta.label} />
+                              {order.payment_in_progress ? (
+                                <StatusBadge variant="warning" label="QRIS Pending" />
+                              ) : null}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-right font-medium tabular-nums text-foreground">
+                            {formatRupiah(order.bill_preview.total)}
+                          </td>
+                          <td className="px-4 py-3 text-right text-xs tabular-nums text-ink-muted">
+                            {formatShortTime(order.created_at)}
+                          </td>
+                          <td className="px-5 py-3 text-right">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setDetailOrderId(order.id)}
+                                className="h-7 cursor-pointer rounded border-border bg-card px-2.5 text-xs font-medium text-foreground hover:bg-secondary"
+                              >
+                                Detail
+                              </Button>
+                              {canCheckout ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  onClick={() => handleGoToCheckout(order.id)}
+                                  className="h-7 cursor-pointer rounded bg-primary px-2.5 text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
+                                >
+                                  Checkout
+                                </Button>
+                              ) : null}
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
       ) : null}
 
       {activeTab === 'checkout' ? (
-        <section
-          role="tabpanel"
-          id="tabpanel-checkout"
-          aria-labelledby="tab-checkout"
-          className="overflow-hidden rounded-lg border border-border bg-card"
-        >
-          <div className="border-b border-border bg-secondary/50 px-5 py-3.5">
-            <h2 className="text-sm font-semibold text-foreground">Checkout kasir</h2>
-          </div>
-          <div className="p-6">
-            <p className="text-sm text-muted-foreground">
-              Proses pembayaran tunai atau QRIS untuk pesanan dine-in dan takeaway yang siap
-              diselesaikan.
-            </p>
-          </div>
-        </section>
+        <KasirCheckoutTab
+          refreshTick={refreshTick}
+          initialSelectedOrderId={initialCheckoutOrderId}
+          onClearInitialOrder={handleClearInitialOrder}
+          onOpenOrderDetail={setDetailOrderId}
+          onOpenReceipt={setReceiptPaymentId}
+          onLoadingChange={setCheckoutLoading}
+        />
       ) : null}
+
+      <OrderDetailModal orderId={detailOrderId} onClose={() => setDetailOrderId(null)} />
+      <ReceiptModal paymentId={receiptPaymentId} onClose={() => setReceiptPaymentId(null)} />
     </div>
   )
 }

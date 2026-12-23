@@ -295,7 +295,15 @@ export function isRequestCanceled(err: unknown): boolean {
 }
 
 export async function fetchSalesReports(
-  params: { period?: DashboardPeriod; per_page?: number },
+  params: {
+    period?: DashboardPeriod
+    start_date?: string
+    end_date?: string
+    search?: string
+    payment_method?: 'cash' | 'qris' | 'transfer' | 'card'
+    page?: number
+    per_page?: number
+  },
   signal?: AbortSignal,
 ): Promise<SalesReportResponse> {
   const { data } = await http.get<SalesReportResponse>('/api/sales-reports', { params, signal })
@@ -303,7 +311,16 @@ export async function fetchSalesReports(
 }
 
 export async function fetchBestSellers(
-  params: { period?: DashboardPeriod; per_page?: number },
+  params: {
+    period?: DashboardPeriod
+    start_date?: string
+    end_date?: string
+    search?: string
+    category_id?: number
+    sort?: 'quantity' | 'revenue' | 'contribution'
+    page?: number
+    per_page?: number
+  },
   signal?: AbortSignal,
 ): Promise<BestSellerResponse> {
   const { data } = await http.get<BestSellerResponse>('/api/best-sellers', { params, signal })
@@ -371,7 +388,12 @@ export async function fetchCashierCheckout(
 }
 
 export async function fetchPurchaseRequests(
-  params: { status?: 'all' | 'pending' | 'approved' | 'rejected'; per_page?: number },
+  params: {
+    status?: 'all' | 'pending' | 'approved' | 'rejected'
+    search?: string
+    page?: number
+    per_page?: number
+  },
   signal?: AbortSignal,
 ): Promise<PurchaseRequestsResponse> {
   const { data } = await http.get<PurchaseRequestsResponse>('/api/purchase-requests', {

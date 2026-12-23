@@ -1,13 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import AlertTriangle from 'lucide-react/icons/alert-triangle'
+import CheckCircle2 from 'lucide-react/icons/check-circle-2'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
 import TrendingDown from 'lucide-react/icons/trending-down'
 import TrendingUp from 'lucide-react/icons/trending-up'
+import { AdminQuickPayModal } from '@/components/admin/AdminQuickPayModal'
+import { BestSellerDetailModal } from '@/components/admin/BestSellerDetailModal'
+import { PurchaseRequestReviewModal } from '@/components/admin/PurchaseRequestReviewModal'
+import { SalesReportDetailModal } from '@/components/admin/SalesReportDetailModal'
+import { DonutChart } from '@/components/DonutChart'
+import { OrderDetailModal } from '@/components/kasir/OrderDetailModal'
+import { ReceiptModal } from '@/components/kasir/ReceiptModal'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/Skeleton'
 import { StatusBadge, type StatusBadgeVariant } from '@/components/StatusBadge'
-import { DonutChart } from '@/components/DonutChart'
 import { Button } from '@/components/ui/button'
 import {
   fetchBestSellers,
@@ -18,6 +25,7 @@ import {
   isRequestCanceled,
   type BestSellerRow,
   type CashierCheckoutResponse,
+  type CheckoutOrderItem,
   type PurchaseRequestsResponse,
   type SalesReportResponse,
   type TableItem,
@@ -29,6 +37,7 @@ import {
   formatShortTime,
   type DashboardPeriod,
 } from '@/lib/format'
+import { getOrderStatusMeta } from '@/lib/orderStatus'
 
 const PERIOD_OPTIONS: readonly { id: DashboardPeriod; label: string }[] = [
   { id: 'today', label: 'Hari ini' },
@@ -37,13 +46,7 @@ const PERIOD_OPTIONS: readonly { id: DashboardPeriod; label: string }[] = [
 ]
 
 type UnpaidFilter = 'all' | 'served' | 'processing'
-
-const ORDER_STATUS_META: Record<string, { label: string; variant: StatusBadgeVariant }> = {
-  pending: { label: 'Menunggu', variant: 'neutral' },
-  cooking: { label: 'Dimasak', variant: 'warning' },
-  ready: { label: 'Siap antar', variant: 'brand' },
-  served: { label: 'Siap bayar', variant: 'success' },
-}
+type TableFilter = 'all' | TableItem['status']
 
 const TABLE_STATUS_META: Record<
   TableItem['status'],
@@ -55,22 +58,35 @@ const TABLE_STATUS_META: Record<
 }
 
 const alertIcon = <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+const checkIcon = <CheckCircle2 className="size-4 shrink-0 text-status-success" aria-hidden="true" />
 const trendUpIcon = <TrendingUp className="size-3.5 shrink-0" aria-hidden="true" />
 const trendDownIcon = <TrendingDown className="size-3.5 shrink-0" aria-hidden="true" />
 
 export default function AdminDashboard() {
   const [period, setPeriod] = useState<DashboardPeriod>('today')
   const [unpaidFilter, setUnpaidFilter] = useState<UnpaidFilter>('all')
+  const [tableStatusFilter, setTableStatusFilter] = useState<TableFilter>('all')
   const [refreshTick, setRefreshTick] = useState(0)
 
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [actionNotice, setActionNotice] = useState<{
+    message: string
+    paymentId?: number
+  } | null>(null)
 
   const [salesReport, setSalesReport] = useState<SalesReportResponse | null>(null)
   const [checkout, setCheckout] = useState<CashierCheckoutResponse | null>(null)
   const [tables, setTables] = useState<TableItem[]>([])
   const [bestSellers, setBestSellers] = useState<BestSellerRow[]>([])
   const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequestsResponse | null>(null)
+
+  const [detailOrderId, setDetailOrderId] = useState<number | null>(null)
+  const [quickPayOrder, setQuickPayOrder] = useState<CheckoutOrderItem | null>(null)
+  const [salesDetailOrderId, setSalesDetailOrderId] = useState<number | null>(null)
+  const [bestSellerProductId, setBestSellerProductId] = useState<number | null>(null)
+  const [reviewPrId, setReviewPrId] = useState<number | null>(null)
+  const [receiptPaymentId, setReceiptPaymentId] = useState<number | null>(null)
 
   const triggerRefresh = useCallback(() => {
     setRefreshTick((prev) => prev + 1)
@@ -160,15 +176,33 @@ export default function AdminDashboard() {
     return { available, processing, occupied }
   }, [tables])
 
-  const ringOccupancyPct =
-    totalTablesCount > 0
-      ? Math.round((tableComposition.occupied / totalTablesCount) * 100)
-      : 0
+  const filteredTables = useMemo(() => {
+    if (tableStatusFilter === 'all') return tables
+    return tables.filter((table) => table.status === tableStatusFilter)
+  }, [tables, tableStatusFilter])
 
-  const ringSegments = [
-    { label: 'Terisi', value: tableComposition.occupied, color: 'var(--primary)' },
-    { label: 'Diproses', value: tableComposition.processing, color: 'var(--status-warning)' },
-    { label: 'Tersedia', value: tableComposition.available, color: 'var(--brand-mint)' },
+  const ringOccupancyPct =
+    totalTablesCount > 0 ? Math.round((tableComposition.occupied / totalTablesCount) * 100) : 0
+
+  const ringSegments: {
+    status: TableItem['status']
+    label: string
+    value: number
+    color: string
+  }[] = [
+    { status: 'occupied', label: 'Terisi', value: tableComposition.occupied, color: 'var(--primary)' },
+    {
+      status: 'processing',
+      label: 'Diproses',
+      value: tableComposition.processing,
+      color: 'var(--status-warning)',
+    },
+    {
+      status: 'available',
+      label: 'Tersedia',
+      value: tableComposition.available,
+      color: 'var(--brand-mint)',
+    },
   ]
 
   const maxBestSellerRevenue = useMemo(
@@ -176,6 +210,26 @@ export default function AdminDashboard() {
     [bestSellers],
   )
   const salesDelta = salesReport?.summary.net_sales_change_percent ?? null
+
+  const handleToggleTableFilter = useCallback((status: TableItem['status']) => {
+    setTableStatusFilter((prev) => (prev === status ? 'all' : status))
+  }, [])
+
+  const handlePrCompleted = useCallback(
+    (message: string) => {
+      setActionNotice({ message })
+      triggerRefresh()
+    },
+    [triggerRefresh],
+  )
+
+  const handleOrderPaid = useCallback(
+    (info: { message: string; paymentId: number }) => {
+      setActionNotice({ message: info.message, paymentId: info.paymentId })
+      triggerRefresh()
+    },
+    [triggerRefresh],
+  )
 
   return (
     <div className="space-y-6">
@@ -246,12 +300,42 @@ export default function AdminDashboard() {
         </div>
       ) : null}
 
+      {actionNotice ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-status-success/30 bg-status-success-bg px-4 py-3 text-sm">
+          <div className="flex items-center gap-2.5">
+            {checkIcon}
+            <span className="font-medium text-foreground">{actionNotice.message}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            {actionNotice.paymentId != null ? (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setReceiptPaymentId(actionNotice.paymentId ?? null)}
+                className="h-7 cursor-pointer rounded-md bg-primary px-2.5 text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
+              >
+                Lihat &amp; Cetak Struk
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setActionNotice(null)}
+              className="h-7 cursor-pointer rounded-md border-border bg-card px-2.5 text-xs font-medium text-foreground"
+            >
+              Tutup
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
       {/* 4-column metric ledger */}
       <section
         aria-label="Metrik utama"
         className="grid divide-y divide-border overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4"
       >
-        <div className="p-5">
+        <Link to="/sales-reports" className="block p-5 transition-colors hover:bg-secondary/30">
           <p className="text-xs font-medium text-muted-foreground">Penjualan bersih</p>
           {loading && !salesReport ? (
             <Skeleton className="mt-2.5 h-8 w-32" />
@@ -278,9 +362,9 @@ export default function AdminDashboard() {
               </span>
             ) : null}
           </div>
-        </div>
+        </Link>
 
-        <div className="p-5">
+        <Link to="/orders" className="block p-5 transition-colors hover:bg-secondary/30">
           <p className="text-xs font-medium text-muted-foreground">Pesanan belum lunas</p>
           {loading && !checkout ? (
             <Skeleton className="mt-2.5 h-8 w-20" />
@@ -292,9 +376,13 @@ export default function AdminDashboard() {
           <p className="mt-2 text-xs tabular-nums text-ink-muted">
             Estimasi {formatRupiah(checkout?.summary.all_unpaid.preview_total ?? 0)}
           </p>
-        </div>
+        </Link>
 
-        <div className="p-5">
+        <button
+          type="button"
+          onClick={() => handleToggleTableFilter('occupied')}
+          className="block w-full cursor-pointer p-5 text-left transition-colors hover:bg-secondary/30"
+        >
           <p className="text-xs font-medium text-muted-foreground">Okupansi meja</p>
           {loading && tables.length === 0 ? (
             <Skeleton className="mt-2.5 h-8 w-20" />
@@ -312,9 +400,9 @@ export default function AdminDashboard() {
             </div>
             <span className="text-xs font-medium tabular-nums text-ink-muted">{occupancyPct}%</span>
           </div>
-        </div>
+        </button>
 
-        <div className="p-5">
+        <Link to="/purchase-requests" className="block p-5 transition-colors hover:bg-secondary/30">
           <p className="text-xs font-medium text-muted-foreground">Purchase request</p>
           {loading && !purchaseRequests ? (
             <Skeleton className="mt-2.5 h-8 w-16" />
@@ -326,7 +414,7 @@ export default function AdminDashboard() {
           <p className="mt-2 text-xs tabular-nums text-ink-muted">
             Estimasi {formatRupiah(purchaseRequests?.summary.pending_estimated_total ?? 0)}
           </p>
-        </div>
+        </Link>
       </section>
 
       {/* Asymmetrical 8 : 4 operational workspace */}
@@ -396,15 +484,14 @@ export default function AdminDashboard() {
                       <th className="px-4 py-2.5">Meja / Tipe</th>
                       <th className="px-4 py-2.5">Status</th>
                       <th className="px-4 py-2.5 text-right">Estimasi</th>
-                      <th className="px-5 py-2.5 text-right">Masuk</th>
+                      <th className="px-4 py-2.5 text-right">Masuk</th>
+                      <th className="px-5 py-2.5 text-right">Aksi</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
                     {filteredUnpaidOrders.map((order) => {
-                      const statusMeta = ORDER_STATUS_META[order.status] ?? {
-                        label: order.status,
-                        variant: 'neutral' as StatusBadgeVariant,
-                      }
+                      const statusMeta = getOrderStatusMeta(order.status)
+                      const canPay = order.can_initiate_payment || order.payment_in_progress
                       return (
                         <tr key={order.id} className="transition-colors hover:bg-secondary/35">
                           <td className="px-5 py-3 font-medium tabular-nums text-foreground">
@@ -415,13 +502,41 @@ export default function AdminDashboard() {
                             {order.customer_name ? ` (${order.customer_name})` : ''}
                           </td>
                           <td className="px-4 py-3">
-                            <StatusBadge variant={statusMeta.variant} label={statusMeta.label} />
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <StatusBadge variant={statusMeta.variant} label={statusMeta.label} />
+                              {order.payment_in_progress ? (
+                                <StatusBadge variant="warning" label="QRIS Pending" />
+                              ) : null}
+                            </div>
                           </td>
                           <td className="px-4 py-3 text-right font-medium tabular-nums text-foreground">
                             {formatRupiah(order.bill_preview.total)}
                           </td>
-                          <td className="px-5 py-3 text-right text-xs tabular-nums text-ink-muted">
+                          <td className="px-4 py-3 text-right text-xs tabular-nums text-ink-muted">
                             {formatShortTime(order.created_at)}
+                          </td>
+                          <td className="px-5 py-3 text-right">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setDetailOrderId(order.id)}
+                                className="h-7 cursor-pointer rounded border-border bg-card px-2.5 text-xs font-medium text-foreground hover:bg-secondary"
+                              >
+                                Detail
+                              </Button>
+                              {canPay ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  onClick={() => setQuickPayOrder(order)}
+                                  className="h-7 cursor-pointer rounded bg-primary px-2.5 text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
+                                >
+                                  {order.payment_in_progress ? 'Lanjut QRIS' : 'Bayar'}
+                                </Button>
+                              ) : null}
+                            </div>
                           </td>
                         </tr>
                       )
@@ -468,7 +583,8 @@ export default function AdminDashboard() {
                       <th className="px-4 py-2.5">Metode</th>
                       <th className="px-4 py-2.5">Kasir</th>
                       <th className="px-4 py-2.5 text-right">Total</th>
-                      <th className="px-5 py-2.5 text-right">Selesai</th>
+                      <th className="px-4 py-2.5 text-right">Selesai</th>
+                      <th className="px-5 py-2.5 text-right">Aksi</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -489,8 +605,19 @@ export default function AdminDashboard() {
                         <td className="px-4 py-3 text-right font-medium tabular-nums text-foreground">
                           {formatRupiah(row.total)}
                         </td>
-                        <td className="px-5 py-3 text-right text-xs tabular-nums text-ink-muted">
+                        <td className="px-4 py-3 text-right text-xs tabular-nums text-ink-muted">
                           {formatShortDateTime(row.completed_at)}
+                        </td>
+                        <td className="px-5 py-3 text-right">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setSalesDetailOrderId(row.id)}
+                            className="h-7 cursor-pointer rounded border-border bg-card px-2.5 text-xs font-medium text-foreground hover:bg-secondary"
+                          >
+                            Detail
+                          </Button>
                         </td>
                       </tr>
                     ))}
@@ -519,29 +646,38 @@ export default function AdminDashboard() {
               <p className="p-5 text-sm text-muted-foreground">Belum ada meja aktif terdaftar.</p>
             ) : (
               <div className="flex flex-col-reverse items-center gap-5 p-5 sm:grid sm:grid-cols-[1fr_auto] sm:items-center">
-                <ul className="w-full space-y-2.5">
+                <ul className="w-full space-y-1.5">
                   {ringSegments.map((segment) => {
                     const pct =
                       totalTablesCount > 0
                         ? Math.round((segment.value / totalTablesCount) * 100)
                         : 0
+                    const isSelected = tableStatusFilter === segment.status
                     return (
-                      <li
-                        key={segment.label}
-                        className="flex items-center justify-between gap-3 text-sm"
-                      >
-                        <span className="flex items-center gap-2 text-muted-foreground">
-                          <span
-                            className="size-2.5 rounded-full"
-                            style={{ backgroundColor: segment.color }}
-                            aria-hidden="true"
-                          />
-                          {segment.label}
-                        </span>
-                        <span className="font-semibold tabular-nums text-foreground">
-                          {segment.value}
-                          <span className="ml-1 text-xs font-normal text-ink-muted">{pct}%</span>
-                        </span>
+                      <li key={segment.label}>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleTableFilter(segment.status)}
+                          aria-pressed={isSelected}
+                          className={
+                            isSelected
+                              ? 'flex w-full cursor-pointer items-center justify-between gap-3 rounded-md bg-secondary px-2 py-1.5 text-sm transition-colors'
+                              : 'flex w-full cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-secondary/50'
+                          }
+                        >
+                          <span className="flex items-center gap-2 text-muted-foreground">
+                            <span
+                              className="size-2.5 rounded-full"
+                              style={{ backgroundColor: segment.color }}
+                              aria-hidden="true"
+                            />
+                            {segment.label}
+                          </span>
+                          <span className="font-semibold tabular-nums text-foreground">
+                            {segment.value}
+                            <span className="ml-1 text-xs font-normal text-ink-muted">{pct}%</span>
+                          </span>
+                        </button>
                       </li>
                     )
                   })}
@@ -562,7 +698,18 @@ export default function AdminDashboard() {
           {/* Floor table grid */}
           <section className="overflow-hidden rounded-lg border border-border bg-card">
             <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
-              <h2 className="text-sm font-semibold text-foreground">Detail Meja</h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-semibold text-foreground">Detail Meja</h2>
+                {tableStatusFilter !== 'all' ? (
+                  <button
+                    type="button"
+                    onClick={() => setTableStatusFilter('all')}
+                    className="cursor-pointer rounded bg-secondary px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-secondary/80"
+                  >
+                    {TABLE_STATUS_META[tableStatusFilter].label} ×
+                  </button>
+                ) : null}
+              </div>
               <span className="text-xs tabular-nums text-muted-foreground">
                 {occupiedTablesCount}/{totalTablesCount} terisi
               </span>
@@ -574,12 +721,38 @@ export default function AdminDashboard() {
                 <Skeleton className="h-16 w-full" />
                 <Skeleton className="h-16 w-full" />
               </div>
-            ) : tables.length === 0 ? (
-              <p className="p-5 text-sm text-muted-foreground">Belum ada meja aktif terdaftar.</p>
+            ) : filteredTables.length === 0 ? (
+              <p className="p-5 text-sm text-muted-foreground">
+                Tidak ada meja pada filter status ini.
+              </p>
             ) : (
               <div className="grid grid-cols-2 gap-2.5 p-4">
-                {tables.map((table) => {
+                {filteredTables.map((table) => {
                   const meta = TABLE_STATUS_META[table.status]
+                  const activeOrder = table.order
+                  if (activeOrder) {
+                    return (
+                      <button
+                        key={table.id}
+                        type="button"
+                        onClick={() => setDetailOrderId(activeOrder.id)}
+                        className="flex cursor-pointer flex-col justify-between gap-2 rounded-md border border-border bg-background/60 p-3 text-left transition-colors hover:border-brand-accent/60 hover:bg-secondary/40"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-sm font-semibold tabular-nums text-foreground">
+                            Meja {table.number}
+                          </span>
+                          <span className="text-[11px] tabular-nums text-ink-muted">
+                            {table.capacity} kursi
+                          </span>
+                        </div>
+                        <p className="truncate text-[11px] text-muted-foreground">
+                          {table.customer_name ?? activeOrder.order_number}
+                        </p>
+                        <StatusBadge variant={meta.variant} label={meta.label} />
+                      </button>
+                    )
+                  }
                   return (
                     <div
                       key={table.id}
@@ -593,6 +766,9 @@ export default function AdminDashboard() {
                           {table.capacity} kursi
                         </span>
                       </div>
+                      {table.status === 'occupied' ? (
+                        <p className="text-[11px] text-status-warning">Sedang di-hold</p>
+                      ) : null}
                       <StatusBadge variant={meta.variant} label={meta.label} />
                     </div>
                   )
@@ -629,8 +805,17 @@ export default function AdminDashboard() {
                     maxBestSellerRevenue > 0
                       ? Math.round((item.total_revenue / maxBestSellerRevenue) * 100)
                       : 0
+                  const productId = item.product?.id ?? null
                   return (
-                    <div key={item.rank} className="px-5 py-3.5">
+                    <button
+                      key={item.rank}
+                      type="button"
+                      disabled={productId === null}
+                      onClick={() => {
+                        if (productId !== null) setBestSellerProductId(productId)
+                      }}
+                      className="block w-full cursor-pointer px-5 py-3.5 text-left transition-colors hover:bg-secondary/35 disabled:cursor-default"
+                    >
                       <div className="flex items-baseline justify-between gap-3">
                         <p className="truncate text-sm font-medium text-foreground">
                           <span className="mr-1.5 tabular-nums text-ink-muted">{item.rank}.</span>
@@ -654,7 +839,7 @@ export default function AdminDashboard() {
                           {formatNumber(item.total_quantity)} porsi
                         </span>
                       </div>
-                    </div>
+                    </button>
                   )
                 })}
               </div>
@@ -669,7 +854,7 @@ export default function AdminDashboard() {
                 to="/purchase-requests"
                 className="text-xs font-medium text-primary hover:underline"
               >
-                Tinjau
+                Semua
               </Link>
             </div>
             {loading && !purchaseRequests ? (
@@ -686,19 +871,28 @@ export default function AdminDashboard() {
                 {purchaseRequests.data.map((pr) => (
                   <div
                     key={pr.id}
-                    className="flex items-center justify-between gap-3 px-5 py-3.5"
+                    className="flex items-center justify-between gap-3 px-5 py-3.5 transition-colors hover:bg-secondary/35"
                   >
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium tabular-nums text-foreground">
                         {pr.request_number}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {pr.requester?.name ?? 'Gudang'} ({pr.items_count} item)
+                        {pr.requester?.name ?? 'Gudang'} ({pr.items_count} item) •{' '}
+                        <span className="font-medium tabular-nums text-foreground">
+                          {formatRupiah(pr.estimated_total)}
+                        </span>
                       </p>
                     </div>
-                    <span className="shrink-0 text-xs font-semibold tabular-nums text-foreground">
-                      {formatRupiah(pr.estimated_total)}
-                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setReviewPrId(pr.id)}
+                      className="h-7 shrink-0 cursor-pointer rounded border-border bg-card px-2.5 text-xs font-medium text-primary hover:bg-secondary"
+                    >
+                      Tinjau
+                    </Button>
                   </div>
                 ))}
               </div>
@@ -706,6 +900,28 @@ export default function AdminDashboard() {
           </section>
         </div>
       </div>
+
+      <OrderDetailModal orderId={detailOrderId} onClose={() => setDetailOrderId(null)} />
+      <AdminQuickPayModal
+        order={quickPayOrder}
+        onClose={() => setQuickPayOrder(null)}
+        onPaid={handleOrderPaid}
+      />
+      <SalesReportDetailModal
+        orderId={salesDetailOrderId}
+        onClose={() => setSalesDetailOrderId(null)}
+      />
+      <BestSellerDetailModal
+        productId={bestSellerProductId}
+        period={period}
+        onClose={() => setBestSellerProductId(null)}
+      />
+      <PurchaseRequestReviewModal
+        prId={reviewPrId}
+        onClose={() => setReviewPrId(null)}
+        onCompleted={handlePrCompleted}
+      />
+      <ReceiptModal paymentId={receiptPaymentId} onClose={() => setReceiptPaymentId(null)} />
     </div>
   )
 }

@@ -18,7 +18,7 @@ const SEGMENT_GAP = 2.5
 
 export function DonutChart({
   segments,
-  size = 168,
+  size = 135,
   stroke = 14,
   ariaLabel,
   children,
