@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
+import { toast } from 'sonner'
 import AlertTriangle from 'lucide-react/icons/alert-triangle'
 import CheckCircle2 from 'lucide-react/icons/check-circle-2'
 import Info from 'lucide-react/icons/info'
@@ -13,9 +14,27 @@ import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/Skeleton'
 import { StatusBadge } from '@/components/StatusBadge'
 import { WorkspaceTabs } from '@/components/WorkspaceTabs'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { useAuth } from '@/contexts/AuthContext'
 import { useUrlTab, type WorkspaceTabItem } from '@/hooks/useUrlTab'
 import {
@@ -120,6 +139,12 @@ export default function UsersPage() {
   const [creatingPerm, setCreatingPerm] = useState(false)
   const [deletingPermId, setDeletingPermId] = useState<number | null>(null)
 
+  const [confirmDelete, setConfirmDelete] = useState<{
+    kind: 'user' | 'permission'
+    id: number
+    name: string
+  } | null>(null)
+
   const {
     register,
     handleSubmit,
@@ -214,6 +239,7 @@ export default function UsersPage() {
         ...(roleIdNum ? { role_id: roleIdNum } : {}),
       })
       setRegisterNotice(`Akun ${res.user.name} (${res.user.email}) berhasil didaftarkan.`)
+      toast.success(`Akun ${res.user.name} berhasil didaftarkan.`)
       reset()
       triggerRefresh()
     } catch (err) {
@@ -249,9 +275,9 @@ export default function UsersPage() {
     try {
       const updated = await updateUser(targetUser.id, { role_id: nextRoleId })
       setUsers((prev) => prev.map((u) => (u.id === targetUser.id ? updated : u)))
-      setRegisterNotice(`Role ${targetUser.name} diubah ke ${updated.role?.name ?? '—'}.`)
+      toast.success(`Role ${targetUser.name} diubah ke ${updated.role?.name ?? '—'}.`)
     } catch (err) {
-      setRegisterError(extractApiErrorMessage(err, 'Gagal mengubah role pengguna.'))
+      toast.error(extractApiErrorMessage(err, 'Gagal mengubah role pengguna.'))
     } finally {
       setBusyUserId(null)
     }
@@ -265,11 +291,11 @@ export default function UsersPage() {
     try {
       const updated = await updateUser(targetUser.id, { is_active: !targetUser.is_active })
       setUsers((prev) => prev.map((u) => (u.id === targetUser.id ? updated : u)))
-      setRegisterNotice(
+      toast.success(
         `Akun ${targetUser.name} ${updated.is_active ? 'diaktifkan' : 'dinonaktifkan'}.`,
       )
     } catch (err) {
-      setRegisterError(extractApiErrorMessage(err, 'Gagal mengubah status akun.'))
+      toast.error(extractApiErrorMessage(err, 'Gagal mengubah status akun.'))
     } finally {
       setBusyUserId(null)
     }
@@ -632,21 +658,27 @@ export default function UsersPage() {
                         />
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <select
-                          aria-label={`Ubah role ${u.name}`}
+                        <Select
                           disabled={isBusy}
-                          value={u.role_id ?? ''}
-                          onChange={(e) =>
-                            void handleUserRoleChange(u, Number.parseInt(e.target.value, 10))
+                          value={u.role_id ? String(u.role_id) : undefined}
+                          onValueChange={(val) =>
+                            void handleUserRoleChange(u, Number.parseInt(val, 10))
                           }
-                          className="h-7 cursor-pointer rounded border border-input bg-card px-2 text-xs text-foreground"
                         >
-                          {roles.map((r) => (
-                            <option key={r.id} value={r.id}>
-                              {r.name}
-                            </option>
-                          ))}
-                        </select>
+                          <SelectTrigger
+                            aria-label={`Ubah role ${u.name}`}
+                            className="h-7 w-32 bg-card text-xs"
+                          >
+                            <SelectValue placeholder="Pilih role" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {roles.map((r) => (
+                              <SelectItem key={r.id} value={String(r.id)}>
+                                {r.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                         <div className="flex items-center gap-1.5">
                           <Button
                             type="button"
@@ -661,7 +693,9 @@ export default function UsersPage() {
                           <button
                             type="button"
                             disabled={isBusy || isSelf}
-                            onClick={() => void handleDeleteUser(u)}
+                            onClick={() =>
+                              setConfirmDelete({ kind: 'user', id: u.id, name: u.name })
+                            }
                             aria-label={`Hapus pengguna ${u.name}`}
                             className="inline-flex size-7 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-status-error-bg hover:text-destructive disabled:opacity-40"
                           >
@@ -870,11 +904,10 @@ export default function UsersPage() {
                             }
                           >
                             <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5">
-                              <input
-                                type="checkbox"
+                              <Checkbox
                                 checked={checked}
-                                onChange={() => togglePermission(perm.id)}
-                                className="mt-0.5 size-3.5 cursor-pointer accent-primary"
+                                onCheckedChange={() => togglePermission(perm.id)}
+                                className="mt-0.5"
                               />
                               <span className="min-w-0">
                                 <span className="block font-semibold text-foreground">
@@ -900,7 +933,13 @@ export default function UsersPage() {
                                 <button
                                   type="button"
                                   disabled={deletingPermId === perm.id}
-                                  onClick={() => void handleDeletePermission(perm)}
+                                  onClick={() =>
+                                    setConfirmDelete({
+                                      kind: 'permission',
+                                      id: perm.id,
+                                      name: perm.name,
+                                    })
+                                  }
                                   aria-label={`Hapus permission ${perm.name}`}
                                   className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-status-error-bg hover:text-destructive disabled:opacity-40"
                                 >
@@ -982,6 +1021,42 @@ export default function UsersPage() {
           </div>
         </div>
       ) : null}
+
+      <AlertDialog
+        open={confirmDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDelete(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Konfirmasi penghapusan</AlertDialogTitle>
+            <AlertDialogDescription>
+              Yakin ingin menghapus <strong>{confirmDelete?.name}</strong>? Tindakan ini tidak dapat
+              dibatalkan.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                if (!confirmDelete) return
+                if (confirmDelete.kind === 'user') {
+                  const target = users.find((u) => u.id === confirmDelete.id)
+                  if (target) void handleDeleteUser(target)
+                } else if (confirmDelete.kind === 'permission') {
+                  const target = permissions.find((p) => p.id === confirmDelete.id)
+                  if (target) void handleDeletePermission(target)
+                }
+                setConfirmDelete(null)
+              }}
+            >
+              Hapus
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

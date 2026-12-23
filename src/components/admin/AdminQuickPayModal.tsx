@@ -4,6 +4,7 @@ import RefreshCw from 'lucide-react/icons/refresh-cw'
 import X from 'lucide-react/icons/x'
 import { StatusBadge } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { CheckoutOrderItem } from '@/lib/dashboardApi'
@@ -167,30 +168,27 @@ export function AdminQuickPayModal({ order, onClose, onPaid }: AdminQuickPayModa
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="admin-quick-pay-title"
-      onClick={() => {
-        if (!submitting && !reconciling) onClose()
+    <Dialog
+      open={Boolean(order)}
+      onOpenChange={(open) => {
+        if (!open && !submitting && !reconciling) onClose()
       }}
     >
-      <div
-        className="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xl"
-        onClick={(event) => event.stopPropagation()}
+      <DialogContent
+        showCloseButton={false}
+        className="flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-md"
       >
         <div className="flex items-center justify-between bg-primary px-5 py-4 text-primary-foreground">
           <div>
             <p className="text-xs font-medium text-[#D5E6DC]">
               Proses pembayaran • {order.order_number}
             </p>
-            <h2
+            <DialogTitle
               id="admin-quick-pay-title"
               className="mt-0.5 text-2xl font-semibold tabular-nums tracking-[-0.02em] text-white"
             >
               {formatRupiah(billTotal)}
-            </h2>
+            </DialogTitle>
           </div>
           <button
             type="button"
@@ -410,7 +408,7 @@ export function AdminQuickPayModal({ order, onClose, onPaid }: AdminQuickPayModa
             </Button>
           )}
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }

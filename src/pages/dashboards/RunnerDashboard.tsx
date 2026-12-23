@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { toast } from 'sonner'
 import AlertTriangle from 'lucide-react/icons/alert-triangle'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
 import { KasirNewOrderTab } from '@/components/kasir/KasirNewOrderTab'
@@ -120,10 +121,14 @@ export default function RunnerDashboard() {
       setServedNotice(null)
       try {
         await serveOrder(order.id)
-        setServedNotice(`Pesanan ${order.order_number} ditandai sudah disajikan.`)
+        const msg = `Pesanan ${order.order_number} ditandai sudah disajikan.`
+        setServedNotice(msg)
+        toast.success(msg)
         triggerRefresh()
       } catch (err) {
-        setErrorMessage(extractApiErrorMessage(err, 'Gagal menandai pesanan disajikan.'))
+        const msg = extractApiErrorMessage(err, 'Gagal menandai pesanan disajikan.')
+        setErrorMessage(msg)
+        toast.error(msg)
       } finally {
         setServingId(null)
       }

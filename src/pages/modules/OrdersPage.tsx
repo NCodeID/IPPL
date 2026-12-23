@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { toast } from 'sonner'
 import AlertTriangle from 'lucide-react/icons/alert-triangle'
 import Plus from 'lucide-react/icons/plus'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
@@ -11,6 +12,16 @@ import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/Skeleton'
 import { StatusBadge } from '@/components/StatusBadge'
 import { WorkspaceTabs } from '@/components/WorkspaceTabs'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useUrlTab, type WorkspaceTabItem } from '@/hooks/useUrlTab'
@@ -70,6 +81,7 @@ export default function OrdersPage() {
   const [tableBusy, setTableBusy] = useState(false)
   const [tableNotice, setTableNotice] = useState<string | null>(null)
   const [tableError, setTableError] = useState<string | null>(null)
+  const [confirmDeleteTable, setConfirmDeleteTable] = useState<TableItem | null>(null)
 
   const triggerRefresh = useCallback(() => {
     setRefreshTick((prev) => prev + 1)
@@ -149,10 +161,13 @@ export default function OrdersPage() {
     try {
       const res = await createTable({ number: num, capacity: cap })
       setTableNotice(res.message)
+      toast.success(res.message)
       setNewTableNumber('')
       triggerRefresh()
     } catch (err) {
-      setTableError(extractApiErrorMessage(err, 'Gagal menambahkan meja.'))
+      const msg = extractApiErrorMessage(err, 'Gagal menambahkan meja.')
+      setTableError(msg)
+      toast.error(msg)
     } finally {
       setTableBusy(false)
     }
@@ -181,9 +196,12 @@ export default function OrdersPage() {
     try {
       const res = await deleteTable(table.id)
       setTableNotice(res.message)
+      toast.success(res.message)
       triggerRefresh()
     } catch (err) {
-      setTableError(extractApiErrorMessage(err, 'Gagal menghapus meja.'))
+      const msg = extractApiErrorMessage(err, 'Gagal menghapus meja.')
+      setTableError(msg)
+      toast.error(msg)
     } finally {
       setTableBusy(false)
     }
@@ -591,7 +609,7 @@ export default function OrdersPage() {
                             <button
                               type="button"
                               disabled={tableBusy}
-                              onClick={() => void handleDeleteTable(t)}
+                              onClick={() => setConfirmDeleteTable(t)}
                               aria-label={`Hapus meja ${t.number}`}
                               className="inline-flex size-7 cursor-pointer items-center justify-center rounded border border-border bg-card text-muted-foreground hover:bg-status-error-bg hover:text-destructive"
                             >
@@ -611,6 +629,35 @@ export default function OrdersPage() {
 
       <OrderDetailModal orderId={detailOrderId} onClose={() => setDetailOrderId(null)} />
       <ReceiptModal paymentId={receiptPaymentId} onClose={() => setReceiptPaymentId(null)} />
+
+      <AlertDialog
+        open={confirmDeleteTable !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDeleteTable(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Hapus Meja {confirmDeleteTable?.number}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Meja yang memiliki riwayat pesanan akan dinonaktifkan; meja tanpa riwayat akan dihapus
+              permanen.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                if (confirmDeleteTable) void handleDeleteTable(confirmDeleteTable)
+                setConfirmDeleteTable(null)
+              }}
+            >
+              Hapus
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

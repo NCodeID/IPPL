@@ -1,14 +1,21 @@
 import { useCallback, useEffect, useState } from 'react'
+import { toast } from 'sonner'
 import AlertTriangle from 'lucide-react/icons/alert-triangle'
 import Plus from 'lucide-react/icons/plus'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
 import Trash2 from 'lucide-react/icons/trash-2'
-import X from 'lucide-react/icons/x'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/Skeleton'
 import { StatusBadge, type StatusBadgeVariant } from '@/components/StatusBadge'
 import { WorkspaceTabs } from '@/components/WorkspaceTabs'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useUrlTab, type WorkspaceTabItem } from '@/hooks/useUrlTab'
@@ -219,12 +226,14 @@ export default function GudangDashboard() {
         items,
       })
       setNotice(`${res.message} (${res.data.request_number})`)
+      toast.success(`${res.message} (${res.data.request_number})`)
       setCreatePrOpen(false)
       setPrNote('')
       setPrRows([])
       triggerRefresh()
     } catch {
       setErrorMessage('Gagal membuat purchase request.')
+      toast.error('Gagal membuat purchase request.')
     } finally {
       setPrSaving(false)
     }
@@ -259,10 +268,12 @@ export default function GudangDashboard() {
         })),
       })
       setNotice(res.message)
+      toast.success(res.message)
       setSubmitSettleOpen(false)
       triggerRefresh()
     } catch {
       setErrorMessage('Gagal mengirim realisasi settlement.')
+      toast.error('Gagal mengirim realisasi settlement.')
     } finally {
       setSettleSaving(false)
     }
@@ -275,8 +286,10 @@ export default function GudangDashboard() {
     try {
       const res = await adjustIngredientStock(ing.id, delta)
       setIngredients((prev) => prev.map((item) => (item.id === ing.id ? res.data : item)))
+      toast.success(`Stok ${ing.name} diperbarui.`)
     } catch {
       setErrorMessage('Gagal menyesuaikan stok bahan baku.')
+      toast.error('Gagal menyesuaikan stok bahan baku.')
     } finally {
       setStockBusy(false)
     }
@@ -785,28 +798,17 @@ export default function GudangDashboard() {
         </section>
       ) : null}
 
-      {createPrOpen ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => !prSaving && setCreatePrOpen(false)}
-        >
-          <form
-            onSubmit={handleCreatePr}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg space-y-4 rounded-xl border border-border bg-card p-5 shadow-xl"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-foreground">Buat Purchase Request</h2>
-              <button
-                type="button"
-                onClick={() => setCreatePrOpen(false)}
-                className="inline-flex size-7 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-secondary"
-              >
-                <X className="size-4" aria-hidden="true" />
-              </button>
-            </div>
+      <Dialog
+        open={createPrOpen}
+        onOpenChange={(open) => {
+          if (!open && !prSaving) setCreatePrOpen(false)
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Buat Purchase Request</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleCreatePr} className="space-y-4">
             <div className="max-h-64 space-y-2 overflow-y-auto">
               {prRows.map((row, idx) => (
                 <div key={idx} className="flex items-center gap-2">
@@ -903,7 +905,7 @@ export default function GudangDashboard() {
                 className="h-9 bg-card text-sm"
               />
             </div>
-            <div className="flex justify-end gap-2">
+            <DialogFooter>
               <Button
                 type="button"
                 variant="outline"
@@ -921,35 +923,22 @@ export default function GudangDashboard() {
               >
                 {prSaving ? 'Mengirim...' : 'Kirim PR'}
               </Button>
-            </div>
+            </DialogFooter>
           </form>
-        </div>
-      ) : null}
+        </DialogContent>
+      </Dialog>
 
-      {submitSettleOpen && prDetail ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => !settleSaving && setSubmitSettleOpen(false)}
-        >
-          <form
-            onSubmit={handleSubmitSettlement}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg space-y-4 rounded-xl border border-border bg-card p-5 shadow-xl"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-foreground">
-                Input Realisasi — {prDetail.request_number}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setSubmitSettleOpen(false)}
-                className="inline-flex size-7 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-secondary"
-              >
-                <X className="size-4" aria-hidden="true" />
-              </button>
-            </div>
+      <Dialog
+        open={submitSettleOpen && prDetail !== null}
+        onOpenChange={(open) => {
+          if (!open && !settleSaving) setSubmitSettleOpen(false)
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Input Realisasi — {prDetail?.request_number}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSubmitSettlement} className="space-y-4">
             <div className="max-h-64 space-y-2 overflow-y-auto">
               {settleRows.map((row, idx) => (
                 <div key={row.id} className="flex items-center gap-2 text-xs">
@@ -992,7 +981,7 @@ export default function GudangDashboard() {
                 className="h-9 bg-card text-sm"
               />
             </div>
-            <div className="flex justify-end gap-2">
+            <DialogFooter>
               <Button
                 type="button"
                 variant="outline"
@@ -1010,10 +999,10 @@ export default function GudangDashboard() {
               >
                 {settleSaving ? 'Mengirim...' : 'Kirim Settlement'}
               </Button>
-            </div>
+            </DialogFooter>
           </form>
-        </div>
-      ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

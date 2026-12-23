@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { toast } from 'sonner'
 import AlertTriangle from 'lucide-react/icons/alert-triangle'
 import CheckCircle2 from 'lucide-react/icons/check-circle-2'
 import Pencil from 'lucide-react/icons/pencil'
@@ -6,14 +7,37 @@ import Plus from 'lucide-react/icons/plus'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
 import Search from 'lucide-react/icons/search'
 import Trash2 from 'lucide-react/icons/trash-2'
-import X from 'lucide-react/icons/x'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/Skeleton'
 import { StatusBadge } from '@/components/StatusBadge'
 import { WorkspaceTabs } from '@/components/WorkspaceTabs'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { useUrlTab, type WorkspaceTabItem } from '@/hooks/useUrlTab'
 import {
   adjustIngredientStock,
@@ -115,6 +139,13 @@ export default function CatalogPage() {
   const [ingCost, setIngCost] = useState('')
   const [ingStock, setIngStock] = useState('')
   const [ingBusy, setIngBusy] = useState(false)
+
+  const [confirmDelete, setConfirmDelete] = useState<
+    | { kind: 'product'; item: CatalogProduct }
+    | { kind: 'category'; item: CatalogCategory }
+    | { kind: 'ingredient'; item: IngredientItem }
+    | null
+  >(null)
 
   const triggerRefresh = useCallback(() => {
     setRefreshTick((prev) => prev + 1)
@@ -244,6 +275,7 @@ export default function CatalogPage() {
     try {
       const res = await deleteProduct(product.id)
       setNotice(res.message)
+      toast.success(res.message)
       triggerRefresh()
     } catch (err) {
       setErrorMessage(extractApiErrorMessage(err, 'Gagal menghapus produk.'))
@@ -284,6 +316,7 @@ export default function CatalogPage() {
         }))
       const res = await syncProductRecipes(recipeProduct.id, payload)
       setNotice(res.message)
+      toast.success(res.message)
       setRecipeProduct(null)
       triggerRefresh()
     } catch (err) {
@@ -647,7 +680,7 @@ export default function CatalogPage() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => void handleDeleteProduct(product)}
+                                onClick={() => setConfirmDelete({ kind: 'product', item: product })}
                                 aria-label={`Hapus ${product.name}`}
                                 className="inline-flex size-7 cursor-pointer items-center justify-center rounded border border-border bg-card text-muted-foreground hover:bg-status-error-bg hover:text-destructive"
                               >
@@ -801,7 +834,7 @@ export default function CatalogPage() {
                           <button
                             type="button"
                             disabled={catBusy}
-                            onClick={() => void handleDeleteCategory(cat)}
+                            onClick={() => setConfirmDelete({ kind: 'category', item: cat })}
                             aria-label={`Hapus kategori ${cat.name}`}
                             className="inline-flex size-7 cursor-pointer items-center justify-center rounded border border-border bg-card text-muted-foreground hover:bg-status-error-bg hover:text-destructive"
                           >
@@ -965,7 +998,7 @@ export default function CatalogPage() {
                             <button
                               type="button"
                               disabled={ingBusy}
-                              onClick={() => void handleDeleteIngredient(ing)}
+                              onClick={() => setConfirmDelete({ kind: 'ingredient', item: ing })}
                               aria-label={`Hapus ${ing.name}`}
                               className="inline-flex size-7 cursor-pointer items-center justify-center rounded border border-border bg-card text-muted-foreground hover:bg-status-error-bg hover:text-destructive"
                             >
@@ -984,30 +1017,17 @@ export default function CatalogPage() {
       ) : null}
 
       {/* Product Create/Edit Modal */}
-      {productModalOpen ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => !prodSaving && setProductModalOpen(false)}
-        >
-          <form
-            onSubmit={handleSaveProduct}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md space-y-4 rounded-xl border border-border bg-card p-5 shadow-xl"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-foreground">
-                {editingProduct ? 'Edit Produk' : 'Tambah Produk'}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setProductModalOpen(false)}
-                className="inline-flex size-7 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-secondary"
-              >
-                <X className="size-4" aria-hidden="true" />
-              </button>
-            </div>
+      <Dialog
+        open={productModalOpen}
+        onOpenChange={(open) => {
+          if (!open && !prodSaving) setProductModalOpen(false)
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{editingProduct ? 'Edit Produk' : 'Tambah Produk'}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSaveProduct} className="space-y-4">
             <div className="space-y-3">
               <div className="space-y-1">
                 <Label className="text-xs">Nama produk</Label>
@@ -1020,18 +1040,21 @@ export default function CatalogPage() {
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">Kategori</Label>
-                <select
-                  required
-                  value={prodCategoryId}
-                  onChange={(e) => setProdCategoryId(Number(e.target.value))}
-                  className="h-9 w-full rounded-md border border-input bg-card px-3 text-sm"
+                <Select
+                  value={prodCategoryId ? String(prodCategoryId) : undefined}
+                  onValueChange={(val) => setProdCategoryId(Number(val))}
                 >
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger className="h-9 w-full bg-card text-sm">
+                    <SelectValue placeholder="Pilih kategori" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {categories.map((c) => (
+                      <SelectItem key={c.id} value={String(c.id)}>
+                        {c.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">Harga (Rp)</Label>
@@ -1053,7 +1076,7 @@ export default function CatalogPage() {
                 />
               </div>
             </div>
-            <div className="flex justify-end gap-2 pt-2">
+            <DialogFooter>
               <Button
                 type="button"
                 variant="outline"
@@ -1071,37 +1094,23 @@ export default function CatalogPage() {
               >
                 {prodSaving ? 'Menyimpan...' : 'Simpan'}
               </Button>
-            </div>
+            </DialogFooter>
           </form>
-        </div>
-      ) : null}
+        </DialogContent>
+      </Dialog>
 
       {/* Recipe Modal */}
-      {recipeLoading || recipeProduct ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => !recipeSaving && setRecipeProduct(null)}
-        >
-          <form
-            onSubmit={handleSaveRecipes}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg space-y-4 rounded-xl border border-border bg-card p-5 shadow-xl"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-foreground">
-                Resep — {recipeProduct?.name ?? 'Memuat...'}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setRecipeProduct(null)}
-                className="inline-flex size-7 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-secondary"
-              >
-                <X className="size-4" aria-hidden="true" />
-              </button>
-            </div>
-
+      <Dialog
+        open={recipeLoading || recipeProduct !== null}
+        onOpenChange={(open) => {
+          if (!open && !recipeSaving) setRecipeProduct(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Resep — {recipeProduct?.name ?? 'Memuat...'}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSaveRecipes} className="space-y-4">
             {recipeLoading ? (
               <Skeleton className="h-24 w-full" />
             ) : (
@@ -1139,9 +1148,7 @@ export default function CatalogPage() {
                     />
                     <button
                       type="button"
-                      onClick={() =>
-                        setRecipeRows((prev) => prev.filter((_, i) => i !== idx))
-                      }
+                      onClick={() => setRecipeRows((prev) => prev.filter((_, i) => i !== idx))}
                       className="inline-flex size-8 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-status-error-bg hover:text-destructive"
                     >
                       <Trash2 className="size-3.5" aria-hidden="true" />
@@ -1167,7 +1174,7 @@ export default function CatalogPage() {
               </div>
             )}
 
-            <div className="flex justify-end gap-2 pt-2">
+            <DialogFooter>
               <Button
                 type="button"
                 variant="outline"
@@ -1185,10 +1192,43 @@ export default function CatalogPage() {
               >
                 {recipeSaving ? 'Menyimpan...' : 'Simpan Resep'}
               </Button>
-            </div>
+            </DialogFooter>
           </form>
-        </div>
-      ) : null}
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog
+        open={confirmDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDelete(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Konfirmasi penghapusan</AlertDialogTitle>
+            <AlertDialogDescription>
+              Yakin ingin menghapus <strong>{confirmDelete?.item.name}</strong>? Item yang sudah
+              memiliki riwayat transaksi akan dinonaktifkan.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                if (!confirmDelete) return
+                if (confirmDelete.kind === 'product') void handleDeleteProduct(confirmDelete.item)
+                else if (confirmDelete.kind === 'category')
+                  void handleDeleteCategory(confirmDelete.item)
+                else void handleDeleteIngredient(confirmDelete.item)
+                setConfirmDelete(null)
+              }}
+            >
+              Hapus
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

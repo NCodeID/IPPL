@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
+import { toast } from 'sonner'
 import AlertTriangle from 'lucide-react/icons/alert-triangle'
 import Plus from 'lucide-react/icons/plus'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
-import X from 'lucide-react/icons/x'
 import { KasirHistoryTab } from '@/components/kasir/KasirHistoryTab'
 import { ReceiptModal } from '@/components/kasir/ReceiptModal'
 import { PageHeader } from '@/components/PageHeader'
@@ -10,8 +10,22 @@ import { Skeleton } from '@/components/Skeleton'
 import { StatusBadge } from '@/components/StatusBadge'
 import { WorkspaceTabs } from '@/components/WorkspaceTabs'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { useUrlTab, type WorkspaceTabItem } from '@/hooks/useUrlTab'
 import {
   createCashTransaction,
@@ -105,12 +119,15 @@ export default function FinancePage() {
         description: cashDesc.trim(),
       })
       setCashNotice(res.message)
+      toast.success(res.message)
       setCashAmount('')
       setCashDesc('')
       setCashModalOpen(false)
       triggerRefresh()
     } catch (err) {
-      setErrorMessage(extractApiErrorMessage(err, 'Gagal mencatat transaksi kas.'))
+      const msg = extractApiErrorMessage(err, 'Gagal mencatat transaksi kas.')
+      setErrorMessage(msg)
+      toast.error(msg)
     } finally {
       setCashSaving(false)
     }
@@ -426,44 +443,36 @@ export default function FinancePage() {
 
       <ReceiptModal paymentId={receiptPaymentId} onClose={() => setReceiptPaymentId(null)} />
 
-      {cashModalOpen ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => !cashSaving && setCashModalOpen(false)}
-        >
-          <form
-            onSubmit={handleCreateCash}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md space-y-4 rounded-xl border border-border bg-card p-5 shadow-xl"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-foreground">Catat Transaksi Kas</h2>
-              <button
-                type="button"
-                onClick={() => setCashModalOpen(false)}
-                className="inline-flex size-7 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-secondary"
-              >
-                <X className="size-4" aria-hidden="true" />
-              </button>
-            </div>
+      <Dialog
+        open={cashModalOpen}
+        onOpenChange={(open) => {
+          if (!open && !cashSaving) setCashModalOpen(false)
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Catat Transaksi Kas</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleCreateCash} className="space-y-4">
             <div className="space-y-3">
               <div className="space-y-1">
                 <Label className="text-xs">Kategori kas</Label>
-                <select
-                  required
-                  value={cashCatId}
-                  onChange={(e) => setCashCatId(Number(e.target.value))}
-                  className="h-9 w-full rounded-md border border-input bg-card px-3 text-sm"
+                <Select
+                  value={cashCatId ? String(cashCatId) : undefined}
+                  onValueChange={(val) => setCashCatId(Number(val))}
                 >
-                  {cashCategories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.type === 'in' ? '[Masuk] ' : '[Keluar] '}
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger className="h-9 w-full bg-card text-sm">
+                    <SelectValue placeholder="Pilih kategori kas" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {cashCategories.map((c) => (
+                      <SelectItem key={c.id} value={String(c.id)}>
+                        {c.type === 'in' ? '[Masuk] ' : '[Keluar] '}
+                        {c.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">Nominal (Rp)</Label>
@@ -488,7 +497,7 @@ export default function FinancePage() {
                 />
               </div>
             </div>
-            <div className="flex justify-end gap-2 pt-2">
+            <DialogFooter>
               <Button
                 type="button"
                 variant="outline"
@@ -506,10 +515,10 @@ export default function FinancePage() {
               >
                 {cashSaving ? 'Menyimpan...' : 'Simpan'}
               </Button>
-            </div>
+            </DialogFooter>
           </form>
-        </div>
-      ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

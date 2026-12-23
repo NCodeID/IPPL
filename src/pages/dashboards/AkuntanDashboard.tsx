@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { toast } from 'sonner'
 import AlertTriangle from 'lucide-react/icons/alert-triangle'
 import CheckCircle2 from 'lucide-react/icons/check-circle-2'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
@@ -512,6 +513,7 @@ export default function AkuntanDashboard() {
         onClose={() => setReviewPrId(null)}
         onCompleted={(message) => {
           setActionNotice(message)
+          toast.success(message)
           triggerRefresh()
         }}
       />
