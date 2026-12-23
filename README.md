@@ -60,7 +60,7 @@ RestoNexa is a web-based point of sale system for a single restaurant outlet. Si
   <tr>
     <td width="50%">
       <img src="docs/previews/dapur-kds.png" alt="Dapur Kitchen Display" />
-      <p align="center"><strong>Kitchen Queue</strong> — Live incoming orders with quick cook and ready updates</p>
+      <p align="center"><strong>Kitchen Queue (KDS)</strong> — Order tickets with live timers, plating checklist &amp; prep summary</p>
     </td>
     <td width="50%">
       <img src="docs/previews/runner-tables.png" alt="Runner Floor Workspace" />
@@ -87,9 +87,9 @@ RestoNexa is a web-based point of sale system for a single restaurant outlet. Si
   - Create dine-in and takeaway orders with automatic stock checks before sending to the kitchen.
   - Temporary 10-minute table holds with auto-renewal so two staff members never double-book a table.
   - Live table status tracking (`Available`, `Processing`, `Occupied`) and table management.
-- **Kitchen Queue**:
-  - Clear two-step kitchen board (`Incoming` → `Cooking`) that auto-refreshes every 15 seconds.
-  - Status changes made in the kitchen show up on the Runner and Cashier screens.
+- **Kitchen Queue (KDS)**:
+  - Chronological ticket grid with live wait timers, dish plating checklist, and an All-Day Prep summary rail.
+  - Auto-refreshes every 15 seconds with instant status updates synced to Runner and Cashier screens.
 - **Payments & Midtrans QRIS**:
   - Automatic bill totals with service charge (5%) and PB1 tax (10%).
   - Cash payments with instant change calculation and printable receipts.
