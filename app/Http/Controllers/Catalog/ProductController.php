@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Catalog;
 
 use App\Http\Controllers\Controller;
 use App\Models\Product;
+use App\Models\ProductRecipe;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use OpenApi\Attributes as OA;
 
 class ProductController extends Controller
@@ -222,6 +224,175 @@ class ProductController extends Controller
         return [
             'is_orderable' => false,
             'unavailable_reason' => $reason,
+        ];
+    }
+
+    public function show(Product $product): JsonResponse
+    {
+        $product->load(['category', 'recipes.ingredient.unit']);
+
+        return response()->json([
+            'data' => $this->transformDetail($product),
+        ]);
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'category_id' => ['required', 'integer', 'exists:categories,id'],
+            'name' => ['required', 'string', 'max:255', 'unique:products,name'],
+            'description' => ['nullable', 'string', 'max:1000'],
+            'price' => ['required', 'integer', 'min:0'],
+            'image_url' => ['nullable', 'string', 'max:500'],
+            'is_available' => ['sometimes', 'boolean'],
+            'is_active' => ['sometimes', 'boolean'],
+            'recipes' => ['nullable', 'array'],
+            'recipes.*.ingredient_id' => ['required_with:recipes', 'integer', 'distinct', 'exists:ingredients,id'],
+            'recipes.*.quantity_required' => ['required_with:recipes', 'numeric', 'gt:0'],
+        ]);
+
+        $product = DB::transaction(function () use ($validated): Product {
+            $product = Product::create([
+                'category_id' => $validated['category_id'],
+                'name' => trim($validated['name']),
+                'description' => $validated['description'] ?? null,
+                'price' => (int) $validated['price'],
+                'image_url' => $validated['image_url'] ?? null,
+                'is_available' => $validated['is_available'] ?? true,
+                'is_active' => $validated['is_active'] ?? true,
+            ]);
+
+            if (! empty($validated['recipes'])) {
+                foreach ($validated['recipes'] as $recipe) {
+                    ProductRecipe::create([
+                        'product_id' => $product->id,
+                        'ingredient_id' => $recipe['ingredient_id'],
+                        'quantity_required' => $recipe['quantity_required'],
+                    ]);
+                }
+            }
+
+            return $product->load(['category', 'recipes.ingredient.unit']);
+        });
+
+        return response()->json([
+            'data' => $this->transformDetail($product),
+        ], 201);
+    }
+
+    public function update(Request $request, Product $product): JsonResponse
+    {
+        $validated = $request->validate([
+            'category_id' => ['sometimes', 'required', 'integer', 'exists:categories,id'],
+            'name' => ['sometimes', 'required', 'string', 'max:255', 'unique:products,name,'.$product->id],
+            'description' => ['nullable', 'string', 'max:1000'],
+            'price' => ['sometimes', 'required', 'integer', 'min:0'],
+            'image_url' => ['nullable', 'string', 'max:500'],
+            'is_available' => ['sometimes', 'boolean'],
+            'is_active' => ['sometimes', 'boolean'],
+            'recipes' => ['nullable', 'array'],
+            'recipes.*.ingredient_id' => ['required_with:recipes', 'integer', 'distinct', 'exists:ingredients,id'],
+            'recipes.*.quantity_required' => ['required_with:recipes', 'numeric', 'gt:0'],
+        ]);
+
+        $updated = DB::transaction(function () use ($product, $validated): Product {
+            $fields = collect($validated)->except('recipes')->all();
+            if (array_key_exists('name', $fields)) {
+                $fields['name'] = trim($fields['name']);
+            }
+            $product->update($fields);
+
+            if (array_key_exists('recipes', $validated) && is_array($validated['recipes'])) {
+                $product->recipes()->delete();
+                foreach ($validated['recipes'] as $recipe) {
+                    ProductRecipe::create([
+                        'product_id' => $product->id,
+                        'ingredient_id' => $recipe['ingredient_id'],
+                        'quantity_required' => $recipe['quantity_required'],
+                    ]);
+                }
+            }
+
+            return $product->fresh(['category', 'recipes.ingredient.unit']);
+        });
+
+        return response()->json([
+            'data' => $this->transformDetail($updated),
+        ]);
+    }
+
+    public function syncRecipes(Request $request, Product $product): JsonResponse
+    {
+        $validated = $request->validate([
+            'recipes' => ['required', 'array'],
+            'recipes.*.ingredient_id' => ['required', 'integer', 'distinct', 'exists:ingredients,id'],
+            'recipes.*.quantity_required' => ['required', 'numeric', 'gt:0'],
+        ]);
+
+        $updated = DB::transaction(function () use ($product, $validated): Product {
+            $product->recipes()->delete();
+            foreach ($validated['recipes'] as $recipe) {
+                ProductRecipe::create([
+                    'product_id' => $product->id,
+                    'ingredient_id' => $recipe['ingredient_id'],
+                    'quantity_required' => $recipe['quantity_required'],
+                ]);
+            }
+
+            return $product->fresh(['category', 'recipes.ingredient.unit']);
+        });
+
+        return response()->json([
+            'message' => 'Resep produk berhasil diperbarui.',
+            'data' => $this->transformDetail($updated),
+        ]);
+    }
+
+    public function destroy(Product $product): JsonResponse
+    {
+        if (DB::table('order_items')->where('product_id', $product->id)->exists()) {
+            $product->update([
+                'is_active' => false,
+                'is_available' => false,
+            ]);
+
+            return response()->json([
+                'message' => 'Produk dinonaktifkan karena sudah ada riwayat pesanan.',
+                'deactivated' => true,
+            ]);
+        }
+
+        $product->recipes()->delete();
+        $product->delete();
+
+        return response()->json([
+            'message' => 'Produk berhasil dihapus.',
+            'deactivated' => false,
+        ]);
+    }
+
+    private function transformDetail(Product $product): array
+    {
+        return [
+            'id' => $product->id,
+            'category_id' => $product->category_id,
+            'name' => $product->name,
+            'description' => $product->description,
+            'price' => (int) $product->price,
+            'image_url' => $product->image_url,
+            'is_available' => (bool) $product->is_available,
+            'is_active' => (bool) $product->is_active,
+            'category' => $product->category ? [
+                'id' => $product->category->id,
+                'name' => $product->category->name,
+            ] : null,
+            'recipes' => $product->recipes->map(fn (ProductRecipe $recipe): array => [
+                'id' => $recipe->id,
+                'ingredient_id' => $recipe->ingredient_id,
+                'ingredient_name' => $recipe->ingredient?->name,
+                'unit_code' => $recipe->ingredient?->unit?->code,
+                'quantity_required' => (float) $recipe->quantity_required,
+            ])->all(),
         ];
     }
 }

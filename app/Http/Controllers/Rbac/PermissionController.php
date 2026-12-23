@@ -102,4 +102,67 @@ class PermissionController extends Controller
     {
         return response()->json($permission->load('roles'));
     }
+
+    public function store(Request $request)
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|max:255|unique:permissions,name',
+            'description' => 'nullable|string|max:255',
+        ]);
+
+        $permission = Permission::create([
+            'name' => trim($validated['name']),
+            'description' => $validated['description'] ?? null,
+        ]);
+
+        return response()->json($permission, 201);
+    }
+
+    public function update(Request $request, Permission $permission)
+    {
+        $validated = $request->validate([
+            'name' => 'sometimes|required|string|max:255|unique:permissions,name,'.$permission->id,
+            'description' => 'nullable|string|max:255',
+        ]);
+
+        $permission->update([
+            'name' => array_key_exists('name', $validated) ? trim($validated['name']) : $permission->name,
+            'description' => array_key_exists('description', $validated) ? $validated['description'] : $permission->description,
+        ]);
+
+        return response()->json($permission);
+    }
+
+    public function destroy(Permission $permission)
+    {
+        $corePermissions = [
+            'manage_users',
+            'manage_roles',
+            'manage_permissions',
+            'manage_categories',
+            'manage_products',
+            'manage_units',
+            'manage_ingredients',
+            'manage_tables',
+            'view_tables',
+            'manage_orders',
+            'manage_purchase_requests',
+            'manage_payments',
+            'manage_payment_methods',
+            'manage_cash_transactions',
+        ];
+
+        if (in_array($permission->name, $corePermissions, true)) {
+            return response()->json([
+                'message' => 'Permission inti sistem tidak dapat dihapus.',
+            ], 422);
+        }
+
+        $permission->roles()->detach();
+        $permission->delete();
+
+        return response()->json([
+            'message' => 'Permission berhasil dihapus.',
+        ]);
+    }
 }

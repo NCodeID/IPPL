@@ -40,7 +40,7 @@ class PurchaseRequestController extends Controller
     public function index(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'status' => ['nullable', 'string', 'in:all,pending,approved,rejected'],
+            'status' => ['nullable', 'string', 'in:all,pending,approved,rejected,funds_released,pending_settlement,completed'],
             'search' => ['nullable', 'string', 'max:255'],
             'requester_id' => ['nullable', 'integer', 'exists:users,id'],
             'page' => ['nullable', 'integer', 'min:1'],
@@ -332,5 +332,52 @@ class PurchaseRequestController extends Controller
                 'approved_at' => $purchaseRequest->approved_at?->toISOString(),
             ],
         ]);
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'note' => ['nullable', 'string', 'max:2000'],
+            'items' => ['required', 'array', 'min:1'],
+            'items.*.ingredient_id' => ['required', 'integer', 'distinct', 'exists:ingredients,id'],
+            'items.*.estimated_quantity' => ['required', 'numeric', 'gt:0'],
+            'items.*.estimated_price' => ['required', 'integer', 'min:0'],
+        ]);
+
+        $pr = DB::transaction(function () use ($request, $validated): PurchaseRequest {
+            $seq = PurchaseRequest::whereDate('created_at', today())->count() + 1;
+            $requestNumber = 'PR-'.now()->format('Ymd').'-'.str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
+            while (PurchaseRequest::where('request_number', $requestNumber)->exists()) {
+                $seq++;
+                $requestNumber = 'PR-'.now()->format('Ymd').'-'.str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
+            }
+
+            $pr = PurchaseRequest::create([
+                'request_number' => $requestNumber,
+                'user_id' => $request->user()->id,
+                'status' => 'pending',
+                'note' => $validated['note'] ?? null,
+            ]);
+
+            foreach ($validated['items'] as $item) {
+                PurchaseRequestItem::create([
+                    'purchase_request_id' => $pr->id,
+                    'ingredient_id' => $item['ingredient_id'],
+                    'estimated_quantity' => $item['estimated_quantity'],
+                    'estimated_price' => (int) $item['estimated_price'],
+                ]);
+            }
+
+            return $pr;
+        });
+
+        return response()->json([
+            'message' => 'Purchase request berhasil dibuat.',
+            'data' => [
+                'id' => $pr->id,
+                'request_number' => $pr->request_number,
+                'status' => $pr->status,
+            ],
+        ], 201);
     }
 }

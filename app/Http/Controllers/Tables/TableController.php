@@ -346,4 +346,71 @@ class TableController extends Controller
             'has_data_integrity_issue' => $table->has_data_integrity_issue,
         ];
     }
+
+    public function store(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'number' => ['required', 'integer', 'min:1', 'unique:tables,number'],
+            'capacity' => ['required', 'integer', 'min:1', 'max:50'],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+
+        $table = Table::create([
+            'number' => (int) $validated['number'],
+            'capacity' => (int) $validated['capacity'],
+            'is_active' => $validated['is_active'] ?? true,
+        ]);
+
+        return response()->json([
+            'message' => 'Meja berhasil ditambahkan.',
+            'data' => $this->transformTable($table->load('activeOrders'), false),
+        ], 201);
+    }
+
+    public function update(Request $request, Table $table): JsonResponse
+    {
+        $validated = $request->validate([
+            'number' => ['sometimes', 'required', 'integer', 'min:1', 'unique:tables,number,'.$table->id],
+            'capacity' => ['sometimes', 'required', 'integer', 'min:1', 'max:50'],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+
+        if (array_key_exists('is_active', $validated) && ! $validated['is_active'] && $table->activeOrders()->exists()) {
+            return response()->json([
+                'message' => 'Meja sedang memiliki pesanan aktif.',
+            ], 409);
+        }
+
+        $table->update($validated);
+
+        return response()->json([
+            'message' => 'Meja berhasil diperbarui.',
+            'data' => $this->transformTable($table->fresh('activeOrders'), false),
+        ]);
+    }
+
+    public function destroy(Table $table): JsonResponse
+    {
+        if ($table->activeOrders()->exists()) {
+            return response()->json([
+                'message' => 'Meja sedang memiliki pesanan aktif.',
+            ], 409);
+        }
+
+        if ($table->orders()->exists()) {
+            $table->update(['is_active' => false]);
+
+            return response()->json([
+                'message' => 'Meja dinonaktifkan karena memiliki riwayat pesanan.',
+                'deactivated' => true,
+            ]);
+        }
+
+        $table->delete();
+
+        return response()->json([
+            'message' => 'Meja berhasil dihapus.',
+            'deactivated' => false,
+        ]);
+    }
 }

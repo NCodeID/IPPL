@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Akuntan;
 
 use App\Http\Controllers\Controller;
+use App\Models\CashCategory;
 use App\Models\CashTransaction;
+use App\Models\Ingredient;
 use App\Models\PurchaseRequest;
 use App\Models\PurchaseRequestItem;
 use Illuminate\Http\JsonResponse;
@@ -277,13 +279,27 @@ class SettlementController extends Controller
         $purchaseRequest->load('items');
         $actualTotal = (int) $purchaseRequest->items->sum('actual_subtotal');
 
-        DB::transaction(function () use ($purchaseRequest, $request, $validated, $actualTotal) {
+        $category = CashCategory::firstOrCreate(
+            ['name' => 'Pembelian Bahan Baku'],
+            ['type' => 'out', 'is_active' => true],
+        );
+
+        DB::transaction(function () use ($purchaseRequest, $request, $validated, $actualTotal, $category) {
             $purchaseRequest->update([
                 'status' => 'completed',
                 'note' => $validated['note'] ?? $purchaseRequest->note,
             ]);
 
+            foreach ($purchaseRequest->items as $item) {
+                if ($item->actual_quantity !== null && (float) $item->actual_quantity > 0) {
+                    Ingredient::query()
+                        ->whereKey($item->ingredient_id)
+                        ->increment('stock', (float) $item->actual_quantity);
+                }
+            }
+
             CashTransaction::create([
+                'cash_category_id' => $category->id,
                 'purchase_request_id' => $purchaseRequest->id,
                 'recorded_by' => $request->user()->id,
                 'amount' => $actualTotal,
@@ -353,6 +369,62 @@ class SettlementController extends Controller
                 'request_number' => $purchaseRequest->request_number,
                 'status' => $purchaseRequest->status,
                 'note' => $purchaseRequest->note,
+            ],
+        ]);
+    }
+
+    public function submitSettlement(Request $request, PurchaseRequest $purchaseRequest): JsonResponse
+    {
+        if (! in_array($purchaseRequest->status, ['approved', 'funds_released', 'pending_settlement'], true)) {
+            return response()->json([
+                'message' => 'Hanya purchase request yang sudah disetujui yang dapat diajukan settlement.',
+            ], 422);
+        }
+
+        $validated = $request->validate([
+            'note' => ['nullable', 'string', 'max:2000'],
+            'items' => ['required', 'array', 'min:1'],
+            'items.*.id' => ['required', 'integer'],
+            'items.*.actual_quantity' => ['required', 'numeric', 'min:0'],
+            'items.*.actual_price' => ['required', 'integer', 'min:0'],
+        ]);
+
+        $purchaseRequest->load('items');
+        $validIds = $purchaseRequest->items->pluck('id')->all();
+
+        foreach ($validated['items'] as $item) {
+            if (! in_array((int) $item['id'], $validIds, true)) {
+                return response()->json([
+                    'message' => 'Item tidak valid untuk purchase request ini.',
+                ], 422);
+            }
+        }
+
+        DB::transaction(function () use ($purchaseRequest, $validated): void {
+            foreach ($validated['items'] as $item) {
+                PurchaseRequestItem::query()
+                    ->whereKey($item['id'])
+                    ->where('purchase_request_id', $purchaseRequest->id)
+                    ->update([
+                        'actual_quantity' => $item['actual_quantity'],
+                        'actual_price' => (int) $item['actual_price'],
+                    ]);
+            }
+
+            $purchaseRequest->update([
+                'status' => 'pending_settlement',
+                'note' => array_key_exists('note', $validated) && $validated['note'] !== null
+                    ? $validated['note']
+                    : $purchaseRequest->note,
+            ]);
+        });
+
+        return response()->json([
+            'message' => 'Realisasi settlement berhasil dikirim ke akuntan.',
+            'data' => [
+                'id' => $purchaseRequest->id,
+                'request_number' => $purchaseRequest->request_number,
+                'status' => 'pending_settlement',
             ],
         ]);
     }
