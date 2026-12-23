@@ -34,7 +34,7 @@
   <img src="docs/previews/admin-dashboard.png" alt="RestoNexa Admin Executive Overview" width="100%" />
 </p>
 <p align="center">
-  <em>Admin Executive Overview — real-time net sales, table composition donut, active orders, and recent transactions in the Florist Green design system.</em>
+  <em>Admin Dashboard — Live sales overview, table status, and recent orders.</em>
 </p>
 
 ---
@@ -45,31 +45,31 @@
   <tr>
     <td width="50%">
       <img src="docs/previews/login.png" alt="RestoNexa Login" />
-      <p align="center"><strong>Authentication</strong> — Sanctum SPA cookie auth with Zod validation &amp; AVIF/WebP hero</p>
+      <p align="center"><strong>Login</strong> — Secure role-based sign-in with clean split-screen layout</p>
     </td>
     <td width="50%">
       <img src="docs/previews/kasir-pos.png" alt="Kasir POS Terminal" />
-      <p align="center"><strong>Kasir POS</strong> — 5-tab command rail for checkout, new orders, table holds &amp; receipts</p>
+      <p align="center"><strong>Cashier POS</strong> — Take orders, hold tables, accept Cash or QRIS, and print receipts</p>
     </td>
   </tr>
   <tr>
     <td width="50%">
       <img src="docs/previews/dapur-kds.png" alt="Dapur Kitchen Display" />
-      <p align="center"><strong>Dapur KDS</strong> — 2-column ticket board with 15s live polling &amp; one-click status transitions</p>
+      <p align="center"><strong>Kitchen Queue</strong> — Live incoming orders with quick cook and ready updates</p>
     </td>
     <td width="50%">
       <img src="docs/previews/runner-tables.png" alt="Runner Floor Workspace" />
-      <p align="center"><strong>Runner Floor</strong> — Live table occupancy grid, dine-in order creation &amp; inline serve</p>
+      <p align="center"><strong>Runner Floor</strong> — Live table status, dine-in orders, and one-tap serving</p>
     </td>
   </tr>
   <tr>
     <td width="50%">
       <img src="docs/previews/akuntan-finance.png" alt="Akuntan Financial Ledger" />
-      <p align="center"><strong>Akuntan Ledger</strong> — Cash-in/out ledger, Cash vs QRIS split, PR approvals &amp; best sellers</p>
+      <p align="center"><strong>Accountant Ledger</strong> — Daily cash flow, payment breakdown, and purchase approvals</p>
     </td>
     <td width="50%">
       <img src="docs/previews/gudang-procurement.png" alt="Gudang Procurement" />
-      <p align="center"><strong>Gudang Procurement</strong> — Purchase requests, settlement reconciliation &amp; live stock adjustments</p>
+      <p align="center"><strong>Warehouse &amp; Stock</strong> — Purchase requests, expense settlements, and live stock tracking</p>
     </td>
   </tr>
 </table>
@@ -78,26 +78,26 @@
 
 ## Key Features
 
-- **POS & Dining Floor Operations**:
-  - Dine-in and takeaway order creation with real-time recipe stock validation (`is_orderable` + `unavailable_reason`).
-  - Atomic 10-minute table hold system (`POST/PATCH/DELETE /api/tables/{id}/hold`) with automatic 2-minute renewal to prevent double-booking.
-  - Live table status tracking (`available`, `processing`, `occupied`) and table CRUD management.
-- **Kitchen Display System (KDS)**:
-  - Two-column queue (`Pesanan masuk` → `Sedang dimasak`) with 15-second auto-polling and pause toggle.
-  - Instant `pending → cooking → ready` transitions synchronized with Runner and Kasir views.
-- **Payments, Billing & Midtrans QRIS**:
-  - Deterministic server-side bill calculation (`subtotal - discount + 5% service_charge + 10% PB1 tax`).
-  - Cash payments with instant change calculation and printable receipt modal.
-  - Midtrans QRIS integration with 5-second status polling, manual provider reconciliation, and SHA-512 webhook verification.
-- **Inventory, Recipes & Procurement**:
-  - Ingredient stock tracking with automatic reservation on order creation and automatic increment on settlement completion.
-  - Product recipe builder (`ProductRecipe`) linking menu items to ingredient quantities.
-  - End-to-end Purchase Request (`pending → approved/rejected`) and Settlement (`pending_settlement → completed`) workflow.
+- **POS & Dining Floor**:
+  - Create dine-in and takeaway orders with automatic stock checks before sending to the kitchen.
+  - Temporary 10-minute table holds with auto-renewal so two staff members never double-book a table.
+  - Live table status tracking (`Available`, `Processing`, `Occupied`) and table management.
+- **Kitchen Queue**:
+  - Clear two-step kitchen board (`Incoming` → `Cooking`) that auto-refreshes every 15 seconds.
+  - Instant status updates synced to Runner and Cashier screens.
+- **Payments & Midtrans QRIS**:
+  - Automatic bill totals with service charge (5%) and PB1 tax (10%).
+  - Cash payments with instant change calculation and printable receipts.
+  - Midtrans QRIS support with automatic payment status checks.
+- **Inventory & Procurement**:
+  - Ingredient stock automatically decreases when orders are placed and increases when purchases settle.
+  - Link menu items to ingredient recipes so out-of-stock dishes are blocked automatically.
+  - Full Purchase Request and expense settlement workflow between Warehouse and Accountant.
 - **Financial Ledger & Analytics**:
-  - Automatic cash-in recording on paid orders and cash-out recording on completed settlements, plus manual cash transaction entry.
-  - Sales reports, average receipt metrics, and best-seller profitability/peak-hour analytics.
-- **Hybrid Role-Based Access Control (RBAC)**:
-  - Single `/dashboard` entry point that dynamically renders the tailored workspace for all 6 roles, backed by 14 granular permissions and full User/Role/Permission CRUD.
+  - Automatic cash-in/out entries from sales and purchases, plus manual cash transaction recording.
+  - Daily sales reports and best-selling menu analytics.
+- **Role-Based Access**:
+  - One `/dashboard` route that adapts automatically to each of the 6 staff roles, with full User, Role, and Permission management.
 
 ---
 
@@ -105,26 +105,26 @@
 
 ```mermaid
 flowchart LR
-    K["Kasir / Runner<br/>Hold Table & Reserve Stock"] -->|POST /api/orders| D["Dapur KDS<br/>Accept & Mark Ready"]
-    D -->|ready| R["Runner / Kasir<br/>Serve Order"]
-    R -->|served| P["Kasir / Admin<br/>Cash or Midtrans QRIS"]
-    P -->|completed + paid| A["Akuntan & Admin<br/>Cash Ledger & Sales Reports"]
-    G["Gudang<br/>Create PR & Submit Settlement"] -->|approve & complete| A
-    A -->|increment stock| I["Ingredient Inventory<br/>Updates Menu Availability"]
+    K["Cashier / Runner<br/>Hold Table & Place Order"] --> D["Kitchen<br/>Cook & Mark Ready"]
+    D --> R["Runner / Cashier<br/>Serve to Table"]
+    R --> P["Cashier / Admin<br/>Cash or QRIS Payment"]
+    P --> A["Accountant & Admin<br/>Cash Ledger & Reports"]
+    G["Warehouse<br/>Purchase Request & Settlement"] --> A
+    A --> I["Stock Updated<br/>Menu Availability Synced"]
 ```
 
 ---
 
 ## RBAC Matrix
 
-| Role | UI Shell | Primary Workspace & Modules |
+| Role | Layout | Main Responsibilities |
 | :--- | :--- | :--- |
-| `admin` | Multi-page Sidebar | Executive Ringkasan, Pesanan & Checkout (+ Table CRUD), Keuangan (+ Manual Cash), Laporan Penjualan, Purchase Request, Menu/Resep/Bahan CRUD, User/Role/Permission CRUD |
-| `akuntan` | Multi-page Sidebar | Financial Ringkasan, Cash Ledger & Payment History, Sales Reports & Best Sellers, Purchase Request & Settlement Approval |
-| `kasir` | Command-Rail (5 Tabs) | Checkout & Pembayaran (Tunai/QRIS), Buat Pesanan, Meja & Hold, Monitor & Antar, Riwayat & Struk |
-| `dapur` | Single-Screen Board | 2-Column Kitchen Queue (`pending` → `cooking` → `ready`) with 15s live polling |
-| `runner` | Single-Screen (2 Tabs) | Live Floor Table Grid (`Sajikan` + `OrderDetailModal` + 15s polling) & Dine-in Order Creation |
-| `gudang` | Single-Screen (3 Tabs) | Create Purchase Requests, Submit Settlement Realization, Adjust Ingredient Stock |
+| `admin` | Sidebar | Full overview, orders & checkout, table management, finance, reports, menu & stock CRUD, users & roles |
+| `akuntan` | Sidebar | Cash ledger, payment history, sales reports, best sellers, purchase & settlement approvals |
+| `kasir` | Command Rail | Checkout (Cash/QRIS), new orders, table holds, order monitoring, receipts |
+| `dapur` | Single Screen | Live incoming kitchen queue and cooking status updates |
+| `runner` | Single Screen | Live table floor grid, dine-in orders, and serving ready dishes |
+| `gudang` | Single Screen | Purchase requests, expense settlement entry, and ingredient stock adjustments |
 
 ---
 
