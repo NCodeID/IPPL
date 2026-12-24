@@ -212,7 +212,7 @@ test('qris signed quote rejects tampering key merchant and legacy reference mism
 test('other cashiers can read reconcile but never take over a pending token', function () {
     $creator = qrisPaymentUser();
     $payment = qrisInitiate($this, $creator);
-    $other = qrisPaymentUser('admin');
+    $other = qrisPaymentUser();
     $path = '/api/orders/'.$payment->order_id.'/payments';
 
     $this->actingAs($other, 'sanctum')->postJson($path, ['method' => 'qris'])->assertConflict();
@@ -296,8 +296,8 @@ test('qris guest numeric and order payment scoping boundaries reject before HTTP
     Http::assertNothingSent();
 });
 
-test('admin QRIS settlement preserves items stock and live holds while completed leaves checkout', function () {
-    $actor = qrisPaymentUser('admin');
+test('cashier QRIS settlement preserves items stock and live holds while completed leaves checkout', function () {
+    $actor = qrisPaymentUser();
     $runner = cashPaymentUser('runner');
     $table = tableHoldTable();
     $this->actingAs($runner, 'sanctum')->postJson('/api/tables/'.$table->id.'/hold')->assertCreated();

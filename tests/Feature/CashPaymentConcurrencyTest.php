@@ -32,7 +32,7 @@ test('cash transaction retries one injected deadlock outside any test wrapper tr
 
 test('independent cash requests serialize at the table or order guard and settle only once', function (bool $sameActor, string $type) {
     $actor = cashPaymentUser();
-    $other = $sameActor ? $actor : cashPaymentUser('admin');
+    $other = $sameActor ? $actor : cashPaymentUser();
     $order = cashPaymentOrder($actor, attributes: ['order_type' => $type]);
     $requests = array_map(fn (User $user): array => [
         'path' => '/api/orders/'.$order->id.'/payments', 'auth' => $user->createToken('cash race')->plainTextToken,

@@ -22,8 +22,9 @@ test('financial reads allow active cashier admin accountant with independent req
     $actor = cashPaymentUser($role);
     Http::fake([]);
 
-    foreach (paymentReadPaths($payment) as $path) {
-        $this->actingAs($actor, 'sanctum')->getJson($path)->assertOk();
+    // UC-28 untuk ketiga role; ringkasan kas (UC-18, dua path terakhir) hanya Admin dan Akuntan.
+    foreach (paymentReadPaths($payment) as $index => $path) {
+        $this->actingAs($actor, 'sanctum')->getJson($path)->assertStatus($role === 'kasir' && $index >= 2 ? 403 : 200);
     }
     Http::assertNothingSent();
     if ($role === 'akuntan') {
@@ -59,6 +60,7 @@ test('financial reads remain local and preserve all financial catalog inventory 
     $actor = qrisPaymentUser();
     $payment = readAcceptedPayment($this, $actor, 'qris');
     $runner = cashPaymentUser('runner');
+    $reader = cashPaymentUser('akuntan');
     $table = tableHoldTable();
     $this->actingAs($runner, 'sanctum')->postJson('/api/tables/'.$table->id.'/hold')->assertCreated();
     CashTransaction::query()->update(['description' => 'NEVER-EXPOSE-PRIVATE-PROVIDER-DATA']);
@@ -73,7 +75,7 @@ test('financial reads remain local and preserve all financial catalog inventory 
     });
 
     foreach (paymentReadPaths($payment) as $path) {
-        $response = $this->actingAs($actor, 'sanctum')->getJson($path)->assertOk();
+        $response = $this->actingAs($reader, 'sanctum')->getJson($path)->assertOk();
         expect($response->getContent())->not->toContain('snap_token', 'signature_key', 'SB-Mid-server', 'NEVER-EXPOSE-PRIVATE-PROVIDER-DATA');
     }
 
@@ -108,6 +110,7 @@ test('summary exposes contradictory or missing financial facts instead of hiding
         'hybrid links' => CashTransaction::query()->update(['fee_payment_id' => $payment->id]),
     };
 
+    $this->actingAs(cashPaymentUser('akuntan'), 'sanctum');
     $response = $this->getJson('/api/finance/summary?date_from=2026-11-10&date_to=2026-11-10')->assertOk()
         ->assertJsonPath('data.recorded_success.cash.amount', 4043)->assertJsonPath('data.accepted_sales.total.count', 0)
         ->assertJsonPath('data.anomalies.inconsistent_success_count', 1)->assertJsonPath('data.net.final_fee_adjusted', null);
@@ -127,6 +130,7 @@ test('completed without success and undated success remain explicit date scoped 
     $payment = readAcceptedPayment($this, $actor);
     DB::table('payments')->where('id', $payment->id)->update(['paid_at' => null]);
 
+    $this->actingAs(cashPaymentUser('akuntan'), 'sanctum');
     $this->getJson('/api/finance/summary?date_from=2026-11-10&date_to=2026-11-10')->assertOk()
         ->assertJsonPath('data.anomalies.completed_without_success_count', 1)
         ->assertJsonPath('data.anomalies.inconsistent_success_count', 1)->assertJsonPath('data.recorded_success.cash.count', 1);
@@ -149,6 +153,7 @@ test('date filters use inclusive application calendar days exclusive next midnig
     $history = $this->getJson('/api/payments/history?date_from=2026-11-10&date_to=2026-11-10')->assertOk()->assertJsonPath('meta.total', 2)->assertJsonPath('timezone', 'Asia/Jakarta');
     expect(array_column($history->json('data'), 'id'))->toBe([$payments[2]->id, $payments[1]->id]);
     $this->getJson('/api/payments/'.$payments[1]->id.'/receipt')->assertOk()->assertJsonPath('data.payment.paid_at', '2026-11-09T17:00:00.000000Z');
+    $this->actingAs(cashPaymentUser('akuntan'), 'sanctum');
     $this->getJson('/api/finance/summary?date_from=2026-11-10&date_to=2026-11-10')->assertOk()->assertJsonPath('data.accepted_sales.total.amount', 8086);
     $this->getJson('/api/finance/transactions?date_from=2026-11-10&date_to=2026-11-10')->assertOk()->assertJsonPath('meta.total', 2);
     DB::table('payments')->where('id', $payments[1]->id)->update(['created_at' => '2026-11-09 12:00:00']);
@@ -160,6 +165,7 @@ test('query round trips remain bounded when payment attempts ledger rows and cat
     $this->travelTo(new DateTimeImmutable('2026-11-10 12:00:00 UTC'));
     $actor = qrisPaymentUser();
     readAcceptedPayment($this, $actor);
+    $reader = cashPaymentUser('akuntan');
     $phase = 1;
     $counts = [1 => 0, 2 => 0];
     DB::listen(function () use (&$phase, &$counts): void {
@@ -167,7 +173,7 @@ test('query round trips remain bounded when payment attempts ledger rows and cat
             $counts[$phase]++;
         }
     });
-    $this->getJson($path)->assertOk();
+    $this->actingAs($reader, 'sanctum')->getJson($path)->assertOk();
     $phase = 0;
     for ($i = 0; $i < 10; $i++) {
         $payment = readAcceptedPayment($this, $actor);
@@ -175,6 +181,7 @@ test('query round trips remain bounded when payment attempts ledger rows and cat
         $category = CashCategory::create(['name' => 'Expense '.$i, 'type' => 'out']);
         CashTransaction::create(['cash_category_id' => $category->id, 'amount' => 1, 'transacted_at' => now()]);
     }
+    $this->actingAs($reader, 'sanctum');
     $phase = 2;
 
     $this->getJson($path)->assertOk();
@@ -192,6 +199,7 @@ test('fee entries remain unverified when their QRIS sale is outside the report p
     $category = CashCategory::create(['name' => 'Fee recorded later', 'type' => 'out']);
     CashTransaction::create(['cash_category_id' => $category->id, 'fee_payment_id' => $payment->id, 'amount' => 100, 'transacted_at' => now()]);
 
+    $this->actingAs(cashPaymentUser('akuntan'), 'sanctum');
     $this->getJson('/api/finance/summary?date_from=2026-11-10&date_to=2026-11-10')->assertOk()
         ->assertJsonPath('data.accepted_sales.total.count', 0)->assertJsonPath('data.ledger.known_net', -100)
         ->assertJsonPath('data.provider_fees.status', 'UNKNOWN')->assertJsonPath('data.net.status', 'PROVISIONAL')
@@ -211,6 +219,7 @@ test('multiple historical items and failed attempts never multiply accepted sale
     }
 
     $this->getJson('/api/payments/'.$payment->id.'/receipt')->assertOk()->assertJsonCount(2, 'data.items')->assertJsonPath('data.totals.total', 4274);
+    $this->actingAs(cashPaymentUser('akuntan'), 'sanctum');
     $this->getJson('/api/finance/summary?date_from=2026-11-10&date_to=2026-11-10')->assertOk()
         ->assertJsonPath('data.accepted_sales.total.count', 1)->assertJsonPath('data.accepted_sales.total.amount', 4274)->assertJsonPath('data.ledger.income', 4274);
     $this->getJson('/api/payments/history')->assertOk()->assertJsonPath('meta.total', 4);
@@ -227,6 +236,7 @@ test('pending-after-success and insufficient stored cash tender are integrity co
     }
 
     $this->getJson('/api/payments/'.$payment->id.'/receipt')->assertConflict();
+    $this->actingAs(cashPaymentUser('akuntan'), 'sanctum');
     $this->getJson('/api/finance/summary?date_from=2026-11-10&date_to=2026-11-10')->assertOk()
         ->assertJsonPath('data.recorded_success.cash.count', 1)->assertJsonPath('data.accepted_sales.total.count', 0)->assertJsonPath('data.anomalies.inconsistent_success_count', 1);
 })->with([true, false]);
@@ -236,7 +246,7 @@ test('unrepresentable MySQL unsigned financial totals conflict instead of becomi
     $category = CashCategory::create(['name' => 'Overflow guard', 'type' => 'in']);
     DB::table('cash_transactions')->insert(['cash_category_id' => $category->id, 'amount' => '18446744073709551615', 'transacted_at' => '2026-11-10 12:00:00']);
 
-    $this->actingAs($actor, 'sanctum')->getJson($path)->assertConflict();
+    $this->actingAs(cashPaymentUser('akuntan'), 'sanctum')->getJson($path)->assertConflict();
 })->with(['/api/finance/transactions', '/api/finance/summary?date_from=2026-11-10&date_to=2026-11-10']);
 
 test('negative recorded net and legacy method history remain visible without enabling new methods', function () {
@@ -248,7 +258,7 @@ test('negative recorded net and legacy method history remain visible without ena
     $category = CashCategory::create(['name' => 'Recorded expense', 'type' => 'out']);
     CashTransaction::create(['cash_category_id' => $category->id, 'amount' => 1000, 'transacted_at' => now()]);
 
-    $this->actingAs($actor, 'sanctum')->getJson('/api/payments/history?method=card')->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.method.is_active', false);
+    $this->actingAs(cashPaymentUser('akuntan'), 'sanctum')->getJson('/api/payments/history?method=card')->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.method.is_active', false);
     $this->getJson('/api/finance/summary?date_from=2026-11-10&date_to=2026-11-10')->assertOk()->assertJsonPath('data.ledger.known_net', -1000)->assertJsonPath('data.net.status', 'RECORDED');
 });
 
@@ -336,6 +346,7 @@ test('summary separates accepted sales recorded ledger and unknowable final QRIS
     CashTransaction::create(['cash_category_id' => $feeCategory->id, 'fee_payment_id' => $qris->id, 'amount' => 0,
         'description' => 'verified fee 0: arbitrary text is not evidence', 'transacted_at' => now()]);
 
+    $this->actingAs(cashPaymentUser('akuntan'), 'sanctum');
     $this->getJson('/api/finance/summary?date_from=2026-11-10&date_to=2026-11-10')->assertOk()
         ->assertJsonPath('data.accepted_sales.cash.amount', 4043)->assertJsonPath('data.accepted_sales.qris.amount', 4043)
         ->assertJsonPath('data.accepted_sales.total.count', 2)->assertJsonPath('data.accepted_sales.total.amount', 8086)
@@ -352,6 +363,7 @@ test('ledger pages distinguish gross fee and unrelated entries including inactiv
     CashTransaction::create(['cash_category_id' => $category->id, 'fee_payment_id' => $payment->id, 'amount' => 100, 'transacted_at' => now()]);
     CashTransaction::create(['cash_category_id' => $category->id, 'amount' => 200, 'transacted_at' => now()]);
 
+    $this->actingAs(cashPaymentUser('akuntan'), 'sanctum');
     $this->getJson('/api/finance/transactions?payment_id='.$payment->id)->assertOk()->assertJsonPath('meta.total', 2);
     $this->getJson('/api/finance/transactions?category_id='.$category->id.'&direction=out&per_page=1')->assertOk()
         ->assertJsonPath('meta.total', 2)->assertJsonPath('data.0.link_kind', 'OTHER')
@@ -359,7 +371,8 @@ test('ledger pages distinguish gross fee and unrelated entries including inactiv
 });
 
 test('financial filters reject unsafe dates enums identifiers pagination and reversed ranges', function (string $path, array $query) {
-    $this->actingAs(qrisPaymentUser(), 'sanctum')->getJson($path.'?'.http_build_query($query))->assertUnprocessable();
+    qrisPaymentUser();
+    $this->actingAs(cashPaymentUser('akuntan'), 'sanctum')->getJson($path.'?'.http_build_query($query))->assertUnprocessable();
 })->with([
     ['/api/payments/history', ['status' => 'settlement']], ['/api/payments/history', ['method' => 'anything']],
     ['/api/payments/history', ['date_from' => '2026-02-31']], ['/api/payments/history', ['order_id' => '1 OR 1=1']],

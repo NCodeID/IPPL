@@ -142,7 +142,7 @@ test('runner can create a takeaway order', function () {
         ->assertJsonPath('data.runner.id', $runner->id);
 });
 
-test('only runner kasir and admin may create orders while other roles get 403 even with manage_orders', function (string $role, int $status) {
+test('only runner and kasir may create orders while other roles get 403 even with manage_orders', function (string $role, int $status) {
     rbacxSeedRoles();
     $user = rbacxUser($role, 'rbacx-create-'.$role.'@pos.com');
     $user->role->permissions()->syncWithoutDetaching(Permission::where('name', 'manage_orders')->pluck('id'));
@@ -155,7 +155,7 @@ test('only runner kasir and admin may create orders while other roles get 403 ev
 
     expect(Order::count())->toBe($status === 201 ? 1 : 0)
         ->and(Ingredient::sole()->stock)->toBe($status === 201 ? '9.50' : '10.00');
-})->with([['runner', 201], ['kasir', 201], ['admin', 201], ['dapur', 403], ['gudang', 403], ['akuntan', 403]]);
+})->with([['runner', 201], ['kasir', 201], ['admin', 403], ['dapur', 403], ['gudang', 403], ['akuntan', 403]]);
 
 test('kitchen keeps its existing order read endpoints after losing order creation', function () {
     rbacxSeedRoles();

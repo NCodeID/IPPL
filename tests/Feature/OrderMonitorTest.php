@@ -95,9 +95,9 @@ test('user without manage_orders is forbidden from monitor endpoint', function (
 
 test('non cashier or runner role with manage_orders is forbidden from monitor endpoint', function () {
     monSeedRoles();
-    $admin = monUser('admin', 'mon-admin@pos.com');
+    $chef = monUser('dapur', 'mon-dapur@pos.com');
 
-    $this->actingAs($admin, 'sanctum')
+    $this->actingAs($chef, 'sanctum')
         ->getJson('/api/orders/monitor')
         ->assertForbidden()
         ->assertJson(['message' => 'Tidak punya akses.']);

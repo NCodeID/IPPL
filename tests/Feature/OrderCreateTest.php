@@ -136,7 +136,7 @@ test('dine in order is created with items and pending status', function () {
 
 test('dine in order is rejected when the table is occupied', function () {
     ordSeedRoles();
-    $user = ordUser('admin', 'ord-occupied-admin@pos.com');
+    $user = ordCashier('ord-occupied-cashier@pos.com');
     $category = ordCategory();
     $ingredient = ordIngredient();
     $product = ordProduct($category);
@@ -152,10 +152,14 @@ test('dine in order is rejected when the table is occupied', function () {
         'status' => Order::STATUS_PENDING,
     ]);
 
+    $token = str_repeat('a', 64);
+    $table->storeHold(['owner_id' => $user->id, 'token_hash' => hash('sha256', $token), 'expires_at' => now()->timestamp + 600]);
+
     $this->actingAs($user, 'sanctum')->postJson('/api/orders', [
         'order_type' => 'dine_in',
         'customer_name' => 'Budi',
         'table_id' => $table->id,
+        'hold_token' => $token,
         'items' => [['product_id' => $product->id, 'quantity' => 1]],
     ])
         ->assertUnprocessable()

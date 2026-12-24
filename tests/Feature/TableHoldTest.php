@@ -187,17 +187,17 @@ test('runner or cashier dine in creation requires a matching hold and consumes i
     $this->deleteJson("/api/tables/{$table->id}/hold", ['hold_token' => $token])->assertConflict();
 })->with(['runner', 'kasir']);
 
-test('other authorized roles cannot bypass a live hold but retain unheld creation eligibility', function (string $role) {
+test('admin cannot create a dine in order with or without a live hold', function () {
     $runner = tableHoldUser();
-    $actor = tableHoldUser($role);
+    $admin = tableHoldUser('admin');
     $table = tableHoldTable();
     [$product] = tableHoldMenu();
     $token = $this->actingAs($runner, 'sanctum')->postJson("/api/tables/{$table->id}/hold")->assertCreated()->json('data.hold_token');
-    $this->actingAs($actor, 'sanctum')->postJson('/api/orders', tableHoldOrderPayload($table, $product))->assertConflict();
-    $this->postJson('/api/orders', [...tableHoldOrderPayload($table, $product), 'hold_token' => $token])->assertConflict();
+    $this->actingAs($admin, 'sanctum')->postJson('/api/orders', [...tableHoldOrderPayload($table, $product), 'hold_token' => $token])->assertForbidden();
     $this->actingAs($runner, 'sanctum')->deleteJson("/api/tables/{$table->id}/hold", ['hold_token' => $token])->assertNoContent();
-    $this->actingAs($actor, 'sanctum')->postJson('/api/orders', tableHoldOrderPayload($table, $product))->assertCreated();
-})->with(['admin']);
+    $this->actingAs($admin, 'sanctum')->postJson('/api/orders', tableHoldOrderPayload($table, $product))->assertForbidden();
+    expect(Order::count())->toBe(0);
+});
 
 test('stock failure preserves a live hold for a subsequent valid submission', function (string $role) {
     $runner = tableHoldUser($role);

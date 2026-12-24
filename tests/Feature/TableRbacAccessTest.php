@@ -157,15 +157,12 @@ test('adding view_tables preserves every existing role permission set', function
             'manage_purchase_requests',
         ])
         ->and($permissions('kasir'))->toBe([
-            'manage_cash_transactions',
             'manage_orders',
             'manage_payments',
             'view_tables',
         ])
         ->and($permissions('dapur'))->toBe([
-            'manage_ingredients',
             'manage_orders',
-            'manage_products',
         ])
         ->and($permissions('runner'))->toBe([
             'manage_orders',

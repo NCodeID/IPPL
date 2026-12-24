@@ -26,7 +26,7 @@ test('cash payments reject inactive authorized roles with 403', function (string
     $order = cashPaymentOrder($actor);
 
     $this->actingAs($actor, 'sanctum')->postJson('/api/orders/'.$order->id.'/payments', ['method' => 'cash', 'tendered_amount' => 200000])->assertForbidden();
-})->with(['kasir', 'admin']);
+})->with(['kasir']);
 
 test('cash payments reject other roles even with all permissions with 403', function (string $role) {
     $actor = cashPaymentUser($role);
@@ -42,7 +42,7 @@ test('cash payments require both permissions independently with 403', function (
     $order = cashPaymentOrder($actor);
 
     $this->actingAs($actor, 'sanctum')->postJson('/api/orders/'.$order->id.'/payments', ['method' => 'cash', 'tendered_amount' => 200000])->assertForbidden();
-})->with(['kasir', 'admin'])->with(['manage_orders', 'manage_payments']);
+})->with(['kasir'])->with(['manage_orders', 'manage_payments']);
 
 test('authorized actors atomically freeze settle and post gross cash for either order type', function (string $role, string $type, int $tender) {
     $this->freezeTime();
@@ -76,7 +76,7 @@ test('authorized actors atomically freeze settle and post gross cash for either 
     if ($type === 'dine_in') {
         $this->getJson('/api/tables/'.$order->table_id)->assertOk()->assertJsonPath('status', 'available');
     }
-})->with(['kasir', 'admin'])->with(['dine_in', 'takeaway'])->with([184800, 200000]);
+})->with(['kasir'])->with(['dine_in', 'takeaway'])->with([184800, 200000]);
 
 test('cash settlement uses integer half up historical item amounts', function (int $subtotal, int $service, int $tax, int $due) {
     $actor = cashPaymentUser();
@@ -182,7 +182,7 @@ test('equivalent cash replay returns the original facts without any financial wr
 
 test('actor or tender mismatched replays conflict without another success', function (bool $otherActor) {
     $actor = cashPaymentUser();
-    $other = cashPaymentUser('admin');
+    $other = cashPaymentUser();
     $order = cashPaymentOrder($actor);
     $this->actingAs($actor, 'sanctum')->postJson('/api/orders/'.$order->id.'/payments', ['method' => 'cash', 'tendered_amount' => 200000])->assertCreated();
 
