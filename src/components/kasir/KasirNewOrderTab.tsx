@@ -28,7 +28,6 @@ import {
 import { MAX_CART_QUANTITY, orderFormSchema } from '@/schemas/kasir'
 
 interface KasirNewOrderTabProps {
-  requiresHold?: boolean
   monitorButtonLabel?: string
   preselectedTable: TableItem | null
   onClearPreselectedTable: () => void
@@ -178,7 +177,6 @@ const CartItemRow = memo(function CartItemRow({ item, onRemove }: CartItemRowPro
 })
 
 export function KasirNewOrderTab({
-  requiresHold = true,
   monitorButtonLabel = 'Lihat di Monitor',
   preselectedTable,
   onClearPreselectedTable,
@@ -196,7 +194,6 @@ export function KasirNewOrderTab({
   const [orderType, setOrderType] = useState<'takeaway' | 'dine_in'>('takeaway')
   const [availableTables, setAvailableTables] = useState<TableItem[]>([])
   const [tablesLoading, setTablesLoading] = useState(false)
-  const [selectedTable, setSelectedTable] = useState<{ id: number; number: number } | null>(null)
   const [activeHold, setActiveHold] = useState<ActiveHold | null>(null)
   const [holdBusy, setHoldBusy] = useState(false)
   const [holdError, setHoldError] = useState<string | null>(null)
@@ -318,11 +315,6 @@ export function KasirNewOrderTab({
 
   const handleSelectTable = useCallback(
     async (table: TableItem) => {
-      if (!requiresHold) {
-        setHoldError(null)
-        setSelectedTable({ id: table.id, number: table.number })
-        return
-      }
       if (holdBusy) return
       if (activeHoldRef.current?.tableId === table.id) return
 
@@ -349,7 +341,7 @@ export function KasirNewOrderTab({
         setHoldBusy(false)
       }
     },
-    [holdBusy, requiresHold],
+    [holdBusy],
   )
 
   useEffect(() => {
@@ -369,7 +361,6 @@ export function KasirNewOrderTab({
     if (nextType === orderType) return
     setSubmitError(null)
     if (nextType === 'takeaway') {
-      setSelectedTable(null)
       if (activeHold) {
         const holdToRelease = activeHold
         setActiveHold(null)
@@ -480,12 +471,8 @@ export function KasirNewOrderTab({
       setSubmitError(parsed.error.issues[0]?.message ?? 'Data pesanan tidak valid.')
       return
     }
-    if (orderType === 'dine_in' && requiresHold && !activeHold) {
+    if (orderType === 'dine_in' && !activeHold) {
       setSubmitError('Pilih dan hold meja terlebih dahulu untuk pesanan dine-in.')
-      return
-    }
-    if (orderType === 'dine_in' && !requiresHold && !selectedTable) {
-      setSubmitError('Pilih meja terlebih dahulu untuk pesanan dine-in.')
       return
     }
 
@@ -499,7 +486,7 @@ export function KasirNewOrderTab({
       }))
 
       const payload: CreateOrderPayload =
-        orderType === 'dine_in' && requiresHold && activeHold
+        orderType === 'dine_in' && activeHold
           ? {
               order_type: 'dine_in',
               customer_name: form.customerName,
@@ -508,15 +495,7 @@ export function KasirNewOrderTab({
               ...(form.note ? { note: form.note } : {}),
               items: itemsPayload,
             }
-          : orderType === 'dine_in' && !requiresHold && selectedTable
-            ? {
-                order_type: 'dine_in',
-                customer_name: form.customerName,
-                table_id: selectedTable.id,
-                ...(form.note ? { note: form.note } : {}),
-                items: itemsPayload,
-              }
-            : {
+          : {
                 order_type: 'takeaway',
                 customer_name: form.customerName,
                 ...(form.note ? { note: form.note } : {}),
@@ -527,7 +506,6 @@ export function KasirNewOrderTab({
       // Backend deletes the hold atomically on dine-in order creation.
       activeHoldRef.current = null
       setActiveHold(null)
-      setSelectedTable(null)
       setCart([])
       setCustomerName('')
       setNote('')
@@ -700,15 +678,9 @@ export function KasirNewOrderTab({
                 <div className="space-y-2 rounded-lg border border-border bg-secondary/25 p-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-medium text-foreground">
-                      {requiresHold
-                        ? activeHold
-                          ? `Meja ${activeHold.tableNumber} di-hold`
-                          : 'Pilih meja tersedia'
-                        : selectedTable
-                          ? `Meja ${selectedTable.number} dipilih`
-                          : 'Pilih meja tersedia'}
+                      {activeHold ? `Meja ${activeHold.tableNumber} di-hold` : 'Pilih meja tersedia'}
                     </span>
-                    {requiresHold && activeHold ? (
+                    {activeHold ? (
                       <div className="flex items-center gap-1.5">
                         <span className="text-[11px] tabular-nums text-muted-foreground">
                           s.d. {formatShortTime(activeHold.expiresAt)}
@@ -730,14 +702,6 @@ export function KasirNewOrderTab({
                           Lepas
                         </button>
                       </div>
-                    ) : !requiresHold && selectedTable ? (
-                      <button
-                        type="button"
-                        onClick={() => setSelectedTable(null)}
-                        className="cursor-pointer rounded border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-secondary hover:text-foreground"
-                      >
-                        Ganti meja
-                      </button>
                     ) : null}
                   </div>
 

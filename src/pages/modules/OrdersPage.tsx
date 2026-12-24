@@ -4,10 +4,7 @@ import AlertTriangle from 'lucide-react/icons/alert-triangle'
 import Plus from 'lucide-react/icons/plus'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
 import Trash2 from 'lucide-react/icons/trash-2'
-import { KasirCheckoutTab } from '@/components/kasir/KasirCheckoutTab'
-import { KasirNewOrderTab } from '@/components/kasir/KasirNewOrderTab'
 import { OrderDetailModal } from '@/components/kasir/OrderDetailModal'
-import { ReceiptModal } from '@/components/kasir/ReceiptModal'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/Skeleton'
 import { StatusBadge } from '@/components/StatusBadge'
@@ -41,8 +38,6 @@ import { getOrderStatusMeta } from '@/lib/orderStatus'
 
 const ORDERS_TABS: readonly WorkspaceTabItem[] = [
   { id: 'monitor', label: 'Monitor pesanan' },
-  { id: 'new-order', label: 'Buat pesanan' },
-  { id: 'checkout', label: 'Checkout kasir' },
   { id: 'tables', label: 'Kelola meja' },
 ]
 
@@ -62,7 +57,6 @@ const alertIcon = <AlertTriangle className="size-4 shrink-0" aria-hidden="true" 
 export default function OrdersPage() {
   const [activeTab, setActiveTab] = useUrlTab(ORDERS_TABS)
   const [refreshTick, setRefreshTick] = useState(0)
-  const [checkoutLoading, setCheckoutLoading] = useState(false)
 
   const [statusFilter, setStatusFilter] = useState<MonitorStatusFilter>('all')
   const [monitorLoading, setMonitorLoading] = useState(true)
@@ -70,9 +64,7 @@ export default function OrdersPage() {
   const [unpaidData, setUnpaidData] = useState<CashierCheckoutResponse | null>(null)
   const [completedOrders, setCompletedOrders] = useState<OrderMonitorRow[]>([])
 
-  const [initialCheckoutOrderId, setInitialCheckoutOrderId] = useState<number | null>(null)
   const [detailOrderId, setDetailOrderId] = useState<number | null>(null)
-  const [receiptPaymentId, setReceiptPaymentId] = useState<number | null>(null)
 
   const [tables, setTables] = useState<TableItem[]>([])
   const [tablesLoading, setTablesLoading] = useState(false)
@@ -86,20 +78,6 @@ export default function OrdersPage() {
   const triggerRefresh = useCallback(() => {
     setRefreshTick((prev) => prev + 1)
   }, [])
-
-  const noop = useCallback(() => {}, [])
-
-  const handleClearInitialOrder = useCallback(() => {
-    setInitialCheckoutOrderId(null)
-  }, [])
-
-  const handleGoToCheckout = useCallback(
-    (orderId: number) => {
-      setInitialCheckoutOrderId(orderId)
-      setActiveTab('checkout')
-    },
-    [setActiveTab],
-  )
 
   useEffect(() => {
     if (activeTab !== 'monitor') return
@@ -213,13 +191,13 @@ export default function OrdersPage() {
     return rows.filter((row) => row.status === statusFilter)
   }, [unpaidData, statusFilter])
 
-  const isBusy = activeTab === 'monitor' ? monitorLoading : checkoutLoading
+  const isBusy = activeTab === 'monitor' ? monitorLoading : tablesLoading
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Pesanan & Checkout"
-        subtitle="Pantau antrean pesanan aktif dan kelola transaksi checkout kasir."
+        title="Pesanan & Meja"
+        subtitle="Pantau antrean pesanan aktif dan kelola meja restoran."
         actions={
           <Button
             type="button"
@@ -241,7 +219,7 @@ export default function OrdersPage() {
         tabs={ORDERS_TABS}
         activeTab={activeTab}
         onChange={setActiveTab}
-        ariaLabel="Tab pesanan dan checkout"
+        ariaLabel="Tab pesanan dan meja"
       />
 
       {activeTab === 'monitor' ? (
@@ -414,8 +392,6 @@ export default function OrdersPage() {
                   <tbody className="divide-y divide-border">
                     {filteredOrders.map((order) => {
                       const statusMeta = getOrderStatusMeta(order.status)
-                      const canCheckout =
-                        order.can_initiate_payment || order.payment_in_progress
                       return (
                         <tr key={order.id} className="hover:bg-secondary/35">
                           <td className="px-5 py-3 font-medium tabular-nums text-foreground">
@@ -452,16 +428,6 @@ export default function OrdersPage() {
                               >
                                 Detail
                               </Button>
-                              {canCheckout ? (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  onClick={() => handleGoToCheckout(order.id)}
-                                  className="h-7 cursor-pointer rounded bg-primary px-2.5 text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
-                                >
-                                  Checkout
-                                </Button>
-                              ) : null}
                             </div>
                           </td>
                         </tr>
@@ -473,27 +439,6 @@ export default function OrdersPage() {
             )}
           </section>
         </div>
-      ) : null}
-
-      {activeTab === 'new-order' ? (
-        <KasirNewOrderTab
-          requiresHold={false}
-          preselectedTable={null}
-          onClearPreselectedTable={noop}
-          onOrderCreated={triggerRefresh}
-          onGoToMonitor={() => setActiveTab('monitor')}
-        />
-      ) : null}
-
-      {activeTab === 'checkout' ? (
-        <KasirCheckoutTab
-          refreshTick={refreshTick}
-          initialSelectedOrderId={initialCheckoutOrderId}
-          onClearInitialOrder={handleClearInitialOrder}
-          onOpenOrderDetail={setDetailOrderId}
-          onOpenReceipt={setReceiptPaymentId}
-          onLoadingChange={setCheckoutLoading}
-        />
       ) : null}
 
       {activeTab === 'tables' ? (
@@ -628,7 +573,6 @@ export default function OrdersPage() {
       ) : null}
 
       <OrderDetailModal orderId={detailOrderId} onClose={() => setDetailOrderId(null)} />
-      <ReceiptModal paymentId={receiptPaymentId} onClose={() => setReceiptPaymentId(null)} />
 
       <AlertDialog
         open={confirmDeleteTable !== null}

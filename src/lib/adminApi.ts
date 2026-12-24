@@ -392,15 +392,6 @@ export async function updateUser(
   return data.data
 }
 
-export async function deleteUser(
-  userId: number,
-): Promise<{ message: string; deactivated: boolean }> {
-  const { data } = await http.delete<{ message: string; deactivated: boolean }>(
-    `/api/users/${userId}`,
-  )
-  return data
-}
-
 // --- Permissions CRUD ---
 
 export async function createPermission(payload: {

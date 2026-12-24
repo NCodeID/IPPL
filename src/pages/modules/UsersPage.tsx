@@ -42,7 +42,6 @@ import {
   createRole,
   deletePermission,
   deleteRole,
-  deleteUser,
   fetchPermissionDetail,
   fetchPermissions,
   fetchRoles,
@@ -140,7 +139,7 @@ export default function UsersPage() {
   const [deletingPermId, setDeletingPermId] = useState<number | null>(null)
 
   const [confirmDelete, setConfirmDelete] = useState<{
-    kind: 'user' | 'permission'
+    kind: 'permission'
     id: number
     name: string
   } | null>(null)
@@ -296,22 +295,6 @@ export default function UsersPage() {
       )
     } catch (err) {
       toast.error(extractApiErrorMessage(err, 'Gagal mengubah status akun.'))
-    } finally {
-      setBusyUserId(null)
-    }
-  }
-
-  const handleDeleteUser = async (targetUser: ManagedUser) => {
-    if (busyUserId !== null) return
-    setBusyUserId(targetUser.id)
-    setRegisterError(null)
-    setRegisterNotice(null)
-    try {
-      const res = await deleteUser(targetUser.id)
-      setRegisterNotice(res.message)
-      triggerRefresh()
-    } catch (err) {
-      setRegisterError(extractApiErrorMessage(err, 'Gagal menghapus pengguna.'))
     } finally {
       setBusyUserId(null)
     }
@@ -690,17 +673,6 @@ export default function UsersPage() {
                           >
                             {u.is_active ? 'Nonaktifkan' : 'Aktifkan'}
                           </Button>
-                          <button
-                            type="button"
-                            disabled={isBusy || isSelf}
-                            onClick={() =>
-                              setConfirmDelete({ kind: 'user', id: u.id, name: u.name })
-                            }
-                            aria-label={`Hapus pengguna ${u.name}`}
-                            className="inline-flex size-7 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-status-error-bg hover:text-destructive disabled:opacity-40"
-                          >
-                            {trashIcon}
-                          </button>
                         </div>
                       </div>
                     </li>
@@ -1042,10 +1014,7 @@ export default function UsersPage() {
               variant="destructive"
               onClick={() => {
                 if (!confirmDelete) return
-                if (confirmDelete.kind === 'user') {
-                  const target = users.find((u) => u.id === confirmDelete.id)
-                  if (target) void handleDeleteUser(target)
-                } else if (confirmDelete.kind === 'permission') {
+                if (confirmDelete.kind === 'permission') {
                   const target = permissions.find((p) => p.id === confirmDelete.id)
                   if (target) void handleDeletePermission(target)
                 }

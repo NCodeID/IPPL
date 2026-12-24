@@ -5,13 +5,11 @@ import CheckCircle2 from 'lucide-react/icons/check-circle-2'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
 import TrendingDown from 'lucide-react/icons/trending-down'
 import TrendingUp from 'lucide-react/icons/trending-up'
-import { AdminQuickPayModal } from '@/components/admin/AdminQuickPayModal'
 import { BestSellerDetailModal } from '@/components/admin/BestSellerDetailModal'
 import { PurchaseRequestReviewModal } from '@/components/admin/PurchaseRequestReviewModal'
 import { SalesReportDetailModal } from '@/components/admin/SalesReportDetailModal'
 import { DonutChart } from '@/components/DonutChart'
 import { OrderDetailModal } from '@/components/kasir/OrderDetailModal'
-import { ReceiptModal } from '@/components/kasir/ReceiptModal'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/Skeleton'
 import { StatusBadge, type StatusBadgeVariant } from '@/components/StatusBadge'
@@ -25,7 +23,6 @@ import {
   isRequestCanceled,
   type BestSellerRow,
   type CashierCheckoutResponse,
-  type CheckoutOrderItem,
   type PurchaseRequestsResponse,
   type SalesReportResponse,
   type TableItem,
@@ -70,10 +67,7 @@ export default function AdminDashboard() {
 
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [actionNotice, setActionNotice] = useState<{
-    message: string
-    paymentId?: number
-  } | null>(null)
+  const [actionNotice, setActionNotice] = useState<string | null>(null)
 
   const [salesReport, setSalesReport] = useState<SalesReportResponse | null>(null)
   const [checkout, setCheckout] = useState<CashierCheckoutResponse | null>(null)
@@ -82,11 +76,9 @@ export default function AdminDashboard() {
   const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequestsResponse | null>(null)
 
   const [detailOrderId, setDetailOrderId] = useState<number | null>(null)
-  const [quickPayOrder, setQuickPayOrder] = useState<CheckoutOrderItem | null>(null)
   const [salesDetailOrderId, setSalesDetailOrderId] = useState<number | null>(null)
   const [bestSellerProductId, setBestSellerProductId] = useState<number | null>(null)
   const [reviewPrId, setReviewPrId] = useState<number | null>(null)
-  const [receiptPaymentId, setReceiptPaymentId] = useState<number | null>(null)
 
   const triggerRefresh = useCallback(() => {
     setRefreshTick((prev) => prev + 1)
@@ -217,15 +209,7 @@ export default function AdminDashboard() {
 
   const handlePrCompleted = useCallback(
     (message: string) => {
-      setActionNotice({ message })
-      triggerRefresh()
-    },
-    [triggerRefresh],
-  )
-
-  const handleOrderPaid = useCallback(
-    (info: { message: string; paymentId: number }) => {
-      setActionNotice({ message: info.message, paymentId: info.paymentId })
+      setActionNotice(message)
       triggerRefresh()
     },
     [triggerRefresh],
@@ -304,19 +288,9 @@ export default function AdminDashboard() {
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-status-success/30 bg-status-success-bg px-4 py-3 text-sm">
           <div className="flex items-center gap-2.5">
             {checkIcon}
-            <span className="font-medium text-foreground">{actionNotice.message}</span>
+            <span className="font-medium text-foreground">{actionNotice}</span>
           </div>
           <div className="flex items-center gap-2">
-            {actionNotice.paymentId != null ? (
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => setReceiptPaymentId(actionNotice.paymentId ?? null)}
-                className="h-7 cursor-pointer rounded-md bg-primary px-2.5 text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
-              >
-                Lihat &amp; Cetak Struk
-              </Button>
-            ) : null}
             <Button
               type="button"
               variant="outline"
@@ -491,7 +465,6 @@ export default function AdminDashboard() {
                   <tbody className="divide-y divide-border">
                     {filteredUnpaidOrders.map((order) => {
                       const statusMeta = getOrderStatusMeta(order.status)
-                      const canPay = order.can_initiate_payment || order.payment_in_progress
                       return (
                         <tr key={order.id} className="transition-colors hover:bg-secondary/35">
                           <td className="px-5 py-3 font-medium tabular-nums text-foreground">
@@ -526,16 +499,6 @@ export default function AdminDashboard() {
                               >
                                 Detail
                               </Button>
-                              {canPay ? (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  onClick={() => setQuickPayOrder(order)}
-                                  className="h-7 cursor-pointer rounded bg-primary px-2.5 text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
-                                >
-                                  {order.payment_in_progress ? 'Lanjut QRIS' : 'Bayar'}
-                                </Button>
-                              ) : null}
                             </div>
                           </td>
                         </tr>
@@ -891,7 +854,7 @@ export default function AdminDashboard() {
                       onClick={() => setReviewPrId(pr.id)}
                       className="h-7 shrink-0 cursor-pointer rounded border-border bg-card px-2.5 text-xs font-medium text-primary hover:bg-secondary"
                     >
-                      Tinjau
+                      Detail
                     </Button>
                   </div>
                 ))}
@@ -902,11 +865,6 @@ export default function AdminDashboard() {
       </div>
 
       <OrderDetailModal orderId={detailOrderId} onClose={() => setDetailOrderId(null)} />
-      <AdminQuickPayModal
-        order={quickPayOrder}
-        onClose={() => setQuickPayOrder(null)}
-        onPaid={handleOrderPaid}
-      />
       <SalesReportDetailModal
         orderId={salesDetailOrderId}
         onClose={() => setSalesDetailOrderId(null)}
@@ -921,7 +879,6 @@ export default function AdminDashboard() {
         onClose={() => setReviewPrId(null)}
         onCompleted={handlePrCompleted}
       />
-      <ReceiptModal paymentId={receiptPaymentId} onClose={() => setReceiptPaymentId(null)} />
     </div>
   )
 }

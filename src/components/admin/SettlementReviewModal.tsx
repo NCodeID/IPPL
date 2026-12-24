@@ -4,6 +4,7 @@ import { Skeleton } from '@/components/Skeleton'
 import { StatusBadge } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import { useAuth } from '@/contexts/AuthContext'
 import {
   completeSettlement,
   fetchSettlementDetail,
@@ -12,6 +13,7 @@ import {
 } from '@/lib/adminApi'
 import { isRequestCanceled } from '@/lib/dashboardApi'
 import { formatRupiah, formatShortDateTime } from '@/lib/format'
+import { getUserRole } from '@/lib/rbac'
 import { extractApiErrorMessage } from '@/lib/kasirApi'
 
 interface SettlementReviewModalProps {
@@ -27,6 +29,7 @@ export function SettlementReviewModal({
   onClose,
   onCompleted,
 }: SettlementReviewModalProps) {
+  const { user } = useAuth()
   const [detail, setDetail] = useState<SettlementDetail | null>(null)
   const [loading, setLoading] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -78,6 +81,8 @@ export function SettlementReviewModal({
   }, [prId, submitting, onClose])
 
   if (prId === null) return null
+
+  const canDecide = getUserRole(user) === 'akuntan' && detail?.status === 'pending_settlement'
 
   const handleComplete = async () => {
     if (!detail || submitting !== null) return
@@ -249,7 +254,7 @@ export function SettlementReviewModal({
                 </table>
               </div>
 
-              {detail.status === 'pending_settlement' ? (
+              {canDecide ? (
                 <div className="space-y-2">
                   <Label htmlFor="settlement-review-note" className="text-xs font-medium">
                     Catatan pengesahan / permintaan revisi
@@ -286,7 +291,7 @@ export function SettlementReviewModal({
           >
             Tutup
           </Button>
-          {detail?.status === 'pending_settlement' ? (
+          {canDecide ? (
             <>
               <Button
                 type="button"

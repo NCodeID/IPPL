@@ -412,7 +412,6 @@ export default function RunnerDashboard() {
         </div>
       ) : (
         <KasirNewOrderTab
-          requiresHold={true}
           preselectedTable={preselectedTable}
           onClearPreselectedTable={handleClearPreselectedTable}
           onOrderCreated={triggerRefresh}

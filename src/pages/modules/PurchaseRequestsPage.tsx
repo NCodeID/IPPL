@@ -11,6 +11,7 @@ import { StatusBadge } from '@/components/StatusBadge'
 import { WorkspaceTabs } from '@/components/WorkspaceTabs'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useAuth } from '@/contexts/AuthContext'
 import { useUrlTab, type WorkspaceTabItem } from '@/hooks/useUrlTab'
 import { fetchSettlementList, type SettlementListResponse } from '@/lib/adminApi'
 import {
@@ -18,6 +19,7 @@ import {
   isRequestCanceled,
   type PurchaseRequestsResponse,
 } from '@/lib/dashboardApi'
+import { getUserRole } from '@/lib/rbac'
 import { formatNumber, formatRupiah, formatShortDateTime } from '@/lib/format'
 import { getPrStatusMeta } from '@/lib/prStatus'
 import { extractApiErrorMessage } from '@/lib/kasirApi'
@@ -35,6 +37,9 @@ const checkIcon = <CheckCircle2 className="size-4 shrink-0 text-status-success" 
 const searchIcon = <Search className="size-4 text-muted-foreground" aria-hidden="true" />
 
 export default function PurchaseRequestsPage() {
+  // Admin hanya melihat; keputusan PR dan settlement milik Akuntan (UC-16, UC-17).
+  const { user } = useAuth()
+  const canDecide = getUserRole(user) === 'akuntan'
   const [activeTab, setActiveTab] = useUrlTab(PURCHASE_TABS)
   const [refreshTick, setRefreshTick] = useState(0)
 
@@ -118,7 +123,11 @@ export default function PurchaseRequestsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Purchase Request"
-        subtitle="Tinjau pengajuan pembelian bahan baku dan verifikasi penyelesaian settlement."
+        subtitle={
+          canDecide
+            ? 'Tinjau pengajuan pembelian bahan baku dan verifikasi penyelesaian settlement.'
+            : 'Pantau pengajuan pembelian bahan baku dan penyelesaian settlement.'
+        }
         actions={
           <Button
             type="button"
@@ -323,7 +332,7 @@ export default function PurchaseRequestsPage() {
                                   : 'h-7 cursor-pointer rounded border-border bg-card px-2.5 text-xs font-medium text-foreground hover:bg-secondary'
                               }
                             >
-                              {pr.status === 'pending' ? 'Tinjau' : 'Detail'}
+                              {canDecide && pr.status === 'pending' ? 'Tinjau' : 'Detail'}
                             </Button>
                           </td>
                         </tr>
@@ -484,7 +493,7 @@ export default function PurchaseRequestsPage() {
                                 : 'h-7 cursor-pointer rounded border-border bg-card px-2.5 text-xs font-medium text-foreground hover:bg-secondary'
                             }
                           >
-                            {row.status === 'pending_settlement' ? 'Verifikasi' : 'Detail'}
+                            {canDecide && row.status === 'pending_settlement' ? 'Verifikasi' : 'Detail'}
                           </Button>
                         </td>
                       </tr>

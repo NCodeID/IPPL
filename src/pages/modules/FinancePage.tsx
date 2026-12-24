@@ -26,6 +26,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { useAuth } from '@/contexts/AuthContext'
+import { getUserRole } from '@/lib/rbac'
 import { useUrlTab, type WorkspaceTabItem } from '@/hooks/useUrlTab'
 import {
   createCashTransaction,
@@ -68,6 +70,9 @@ export default function FinancePage() {
   const [period, setPeriod] = useState<DashboardPeriod>('this_month')
   const [direction, setDirection] = useState<DirectionFilter>('all')
   const [refreshTick, setRefreshTick] = useState(0)
+  // Mencatat kas hanya Akuntan (UC-19); Admin hanya melihat.
+  const { user } = useAuth()
+  const canRecordCash = getUserRole(user) === 'akuntan'
 
   const [cashLoading, setCashLoading] = useState(true)
   const [paymentsLoading, setPaymentsLoading] = useState(false)
@@ -180,15 +185,17 @@ export default function FinancePage() {
           <>
             {activeTab === 'cash' ? (
               <>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => void openCashModal()}
-                  className="h-8 cursor-pointer gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
-                >
-                  <Plus className="size-3.5" aria-hidden="true" />
-                  <span>Catat Transaksi</span>
-                </Button>
+                {canRecordCash ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => void openCashModal()}
+                    className="h-8 cursor-pointer gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
+                  >
+                    <Plus className="size-3.5" aria-hidden="true" />
+                    <span>Catat Transaksi</span>
+                  </Button>
+                ) : null}
                 <div
                   role="group"
                   aria-label="Filter periode keuangan"
