@@ -349,9 +349,7 @@ class OrderController extends Controller
                 }
 
                 $hold = $table->currentHold();
-                if ($hold !== null || $runner->hasRole(['runner', 'kasir'])) {
-                    abort_unless($runner->hasRole(['runner', 'kasir']) && $table->ownsHold($hold, $runner->id, $validated['hold_token'] ?? ''), 409, 'Hold meja tidak valid atau sudah berakhir.');
-                }
+                abort_unless($table->ownsHold($hold, $runner->id, $validated['hold_token'] ?? ''), 409, 'Hold meja tidak valid atau sudah berakhir.');
 
                 if ($table->activeOrders()->lockForUpdate()->exists()) {
                     throw ValidationException::withMessages([
@@ -411,7 +409,7 @@ class OrderController extends Controller
 
         if ($user->hasRole('runner')) {
             $allowedStatuses = Order::RUNNER_STATUSES;
-        } elseif ($user->hasRole('kasir')) {
+        } elseif ($user->hasRole(['kasir', 'admin'])) {
             $allowedStatuses = Order::CASHIER_STATUSES;
         } else {
             return response()->json(['message' => 'Tidak punya akses.'], 403);

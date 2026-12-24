@@ -43,13 +43,10 @@ class PermissionSeeder extends Seeder
             'kasir' => [
                 'manage_orders',
                 'manage_payments',
-                'manage_cash_transactions',
                 'view_tables',
             ],
             'dapur' => [
                 'manage_orders',
-                'manage_ingredients',
-                'manage_products',
             ],
             'runner' => [
                 'manage_orders',

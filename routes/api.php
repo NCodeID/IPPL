@@ -30,13 +30,13 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::post('/logout', [LogoutController::class, 'logout']);
 });
 
-Route::middleware(['auth:sanctum', 'permission:manage_roles'])->group(
+Route::middleware(['auth:sanctum', 'active', 'permission:manage_roles'])->group(
     function () {
         Route::apiResource('roles', RoleController::class);
     },
 );
 
-Route::middleware(['auth:sanctum', 'permission:manage_permissions'])->group(
+Route::middleware(['auth:sanctum', 'active', 'permission:manage_permissions'])->group(
     function () {
         Route::apiResource('permissions', PermissionController::class);
     },
@@ -48,7 +48,6 @@ Route::middleware(['auth:sanctum', 'active', 'role:admin', 'permission:manage_us
         Route::get('/users', [UserController::class, 'index']);
         Route::get('/users/{user}', [UserController::class, 'show']);
         Route::match(['put', 'patch'], '/users/{user}', [UserController::class, 'update']);
-        Route::delete('/users/{user}', [UserController::class, 'destroy']);
     },
 );
 
@@ -68,22 +67,22 @@ Route::get('/cashier/checkout', [OrderController::class, 'checkout'])
 
 Route::post('/orders/{order}/payments', [OrderController::class, 'pay'])
     ->whereNumber('order')
-    ->middleware(['auth:sanctum', 'active', 'role:kasir,admin', 'permission:manage_orders', 'permission:manage_payments']);
+    ->middleware(['auth:sanctum', 'active', 'role:kasir', 'permission:manage_orders', 'permission:manage_payments']);
 
 Route::post('/payments/midtrans/notifications', [OrderController::class, 'notifyQris']);
 Route::middleware(['auth:sanctum', 'active', 'role:kasir,admin,akuntan', 'permission:manage_orders', 'permission:manage_payments'])->group(function () {
     Route::get('/payments/history', [OrderController::class, 'paymentHistory']);
     Route::get('/payments/{payment}/receipt', [OrderController::class, 'paymentReceipt'])->whereNumber('payment');
-    Route::get('/finance/summary', [OrderController::class, 'financeSummary'])->middleware('permission:manage_cash_transactions');
-    Route::get('/finance/transactions', [OrderController::class, 'financeTransactions'])->middleware('permission:manage_cash_transactions');
+    Route::get('/finance/summary', [OrderController::class, 'financeSummary'])->middleware(['role:admin,akuntan', 'permission:manage_cash_transactions']);
+    Route::get('/finance/transactions', [OrderController::class, 'financeTransactions'])->middleware(['role:admin,akuntan', 'permission:manage_cash_transactions']);
 });
 
 Route::get('/orders/{order}/payments/{payment}', [OrderController::class, 'showPayment'])
     ->whereNumber(['order', 'payment'])
-    ->middleware(['auth:sanctum', 'active', 'role:kasir,admin', 'permission:manage_orders', 'permission:manage_payments']);
+    ->middleware(['auth:sanctum', 'active', 'role:kasir', 'permission:manage_orders', 'permission:manage_payments']);
 Route::post('/orders/{order}/payments/{payment}/reconcile', [OrderController::class, 'reconcileQris'])
     ->whereNumber(['order', 'payment'])
-    ->middleware(['auth:sanctum', 'active', 'role:kasir,admin', 'permission:manage_orders', 'permission:manage_payments']);
+    ->middleware(['auth:sanctum', 'active', 'role:kasir', 'permission:manage_orders', 'permission:manage_payments']);
 
 Route::prefix('kitchen/orders')->middleware(['auth:sanctum', 'active', 'role:dapur', 'permission:manage_orders'])->group(function () {
     Route::get('/', [KitchenOrderController::class, 'index']);
@@ -97,7 +96,7 @@ Route::middleware(['auth:sanctum', 'active', 'permission:manage_orders'])->group
         Route::get('/products', [ProductController::class, 'index']);
         Route::get('/orders/monitor', [OrderController::class, 'monitor']);
         Route::get('/orders/{order}', [OrderController::class, 'show']);
-        Route::post('/orders', [OrderController::class, 'store'])->middleware('role:runner,kasir,admin');
+        Route::post('/orders', [OrderController::class, 'store'])->middleware('role:runner,kasir');
         Route::post('/orders/{order}/serve', [OrderController::class, 'serve'])->middleware('role:runner,kasir');
     },
 );
@@ -105,16 +104,16 @@ Route::middleware(['auth:sanctum', 'active', 'permission:manage_orders'])->group
 Route::middleware(['auth:sanctum', 'active', 'permission:manage_purchase_requests'])->group(
     function () {
         Route::get('/purchase-requests', [PurchaseRequestController::class, 'index']);
-        Route::post('/purchase-requests', [PurchaseRequestController::class, 'store']);
+        Route::post('/purchase-requests', [PurchaseRequestController::class, 'store'])->middleware('role:gudang');
         Route::get('/purchase-requests/{purchaseRequest}', [PurchaseRequestController::class, 'show']);
-        Route::post('/purchase-requests/{purchaseRequest}/approve', [PurchaseRequestController::class, 'approve']);
-        Route::post('/purchase-requests/{purchaseRequest}/reject', [PurchaseRequestController::class, 'reject']);
-        Route::post('/purchase-requests/{purchaseRequest}/submit-settlement', [SettlementController::class, 'submitSettlement']);
+        Route::post('/purchase-requests/{purchaseRequest}/approve', [PurchaseRequestController::class, 'approve'])->middleware('role:akuntan');
+        Route::post('/purchase-requests/{purchaseRequest}/reject', [PurchaseRequestController::class, 'reject'])->middleware('role:akuntan');
+        Route::post('/purchase-requests/{purchaseRequest}/submit-settlement', [SettlementController::class, 'submitSettlement'])->middleware('role:gudang');
 
         Route::get('/settlements', [SettlementController::class, 'index']);
         Route::get('/settlements/{purchaseRequest}', [SettlementController::class, 'show']);
-        Route::post('/settlements/{purchaseRequest}/complete', [SettlementController::class, 'complete']);
-        Route::post('/settlements/{purchaseRequest}/revision', [SettlementController::class, 'requestRevision']);
+        Route::post('/settlements/{purchaseRequest}/complete', [SettlementController::class, 'complete'])->middleware('role:akuntan');
+        Route::post('/settlements/{purchaseRequest}/revision', [SettlementController::class, 'requestRevision'])->middleware('role:akuntan');
     },
 );
 
@@ -147,7 +146,7 @@ Route::middleware(['auth:sanctum', 'active', 'permission:manage_ingredients'])->
     },
 );
 
-Route::middleware(['auth:sanctum', 'active', 'role:admin,akuntan', 'permission:manage_cash_transactions'])->group(
+Route::middleware(['auth:sanctum', 'active', 'role:akuntan', 'permission:manage_cash_transactions'])->group(
     function () {
         Route::get('/finance/categories', [CashTransactionController::class, 'categories']);
         Route::post('/finance/transactions', [CashTransactionController::class, 'store']);
@@ -162,14 +161,14 @@ Route::middleware(['auth:sanctum', 'active', 'permission:manage_tables'])->group
     },
 );
 
-Route::middleware(['auth:sanctum', 'active', 'permission:manage_payments'])->group(
+Route::middleware(['auth:sanctum', 'active', 'role:admin,akuntan', 'permission:manage_payments'])->group(
     function () {
         Route::get('/sales-reports', [SalesReportController::class, 'index']);
         Route::get('/sales-reports/{order}', [SalesReportController::class, 'show']);
     },
 );
 
-Route::middleware(['auth:sanctum', 'active', 'permission:manage_orders'])->group(
+Route::middleware(['auth:sanctum', 'active', 'role:admin,akuntan', 'permission:manage_orders'])->group(
     function () {
         Route::get('/best-sellers', [BestSellerController::class, 'index']);
         Route::get('/best-sellers/{product}', [BestSellerController::class, 'show']);

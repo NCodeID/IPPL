@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Rbac;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
-use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -74,31 +73,5 @@ class UserController extends Controller
         return response()->json([
             'data' => $user->fresh('role:id,name'),
         ]);
-    }
-
-    public function destroy(Request $request, User $user): JsonResponse
-    {
-        if ($user->id === $request->user()->id) {
-            return response()->json([
-                'message' => 'Tidak dapat menghapus akun sendiri.',
-            ], 422);
-        }
-
-        try {
-            $user->tokens()->delete();
-            $user->delete();
-
-            return response()->json([
-                'message' => 'Pengguna berhasil dihapus.',
-                'deactivated' => false,
-            ]);
-        } catch (QueryException) {
-            $user->update(['is_active' => false]);
-
-            return response()->json([
-                'message' => 'Akun dinonaktifkan karena memiliki riwayat transaksi.',
-                'deactivated' => true,
-            ]);
-        }
     }
 }

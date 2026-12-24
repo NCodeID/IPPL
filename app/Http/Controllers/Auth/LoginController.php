@@ -59,7 +59,15 @@ class LoginController extends Controller
 
         if (! Auth::attempt($credentials)) {
             throw ValidationException::withMessages([
-                'email' => ['credensial tidak valid.'],
+                'email' => ['Email atau password salah.'],
+            ]);
+        }
+
+        if (! Auth::user()->is_active) {
+            Auth::guard('web')->logout();
+
+            throw ValidationException::withMessages([
+                'email' => ['Akun tidak dapat dipakai.'],
             ]);
         }
 
