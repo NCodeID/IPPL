@@ -1,3 +1,4 @@
+import type { PrStatus } from '@/lib/prStatus'
 import { isAxiosError } from 'axios'
 import type { DashboardPeriod } from '@/lib/format'
 import { http } from '@/lib/http'
@@ -206,7 +207,7 @@ export interface PurchaseRequestRow {
   id: number
   request_number: string
   requester: { id: number; name: string; role: string | null } | null
-  status: 'pending' | 'approved' | 'rejected'
+  status: PrStatus
   note: string | null
   items_count: number
   estimated_total: number

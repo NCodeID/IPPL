@@ -7,7 +7,7 @@ import { PurchaseRequestReviewModal } from '@/components/admin/PurchaseRequestRe
 import { SettlementReviewModal } from '@/components/admin/SettlementReviewModal'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/Skeleton'
-import { StatusBadge, type StatusBadgeVariant } from '@/components/StatusBadge'
+import { StatusBadge } from '@/components/StatusBadge'
 import { WorkspaceTabs } from '@/components/WorkspaceTabs'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -16,10 +16,10 @@ import { fetchSettlementList, type SettlementListResponse } from '@/lib/adminApi
 import {
   fetchPurchaseRequests,
   isRequestCanceled,
-  type PurchaseRequestRow,
   type PurchaseRequestsResponse,
 } from '@/lib/dashboardApi'
 import { formatNumber, formatRupiah, formatShortDateTime } from '@/lib/format'
+import { getPrStatusMeta } from '@/lib/prStatus'
 import { extractApiErrorMessage } from '@/lib/kasirApi'
 
 const PURCHASE_TABS: readonly WorkspaceTabItem[] = [
@@ -29,15 +29,6 @@ const PURCHASE_TABS: readonly WorkspaceTabItem[] = [
 
 type PrFilter = 'all' | 'pending' | 'approved' | 'rejected'
 type SettlementFilter = 'all' | 'pending_settlement' | 'completed'
-
-const PR_STATUS_META: Record<
-  PurchaseRequestRow['status'],
-  { label: string; variant: StatusBadgeVariant }
-> = {
-  pending: { label: 'Menunggu', variant: 'warning' },
-  approved: { label: 'Disetujui', variant: 'success' },
-  rejected: { label: 'Ditolak', variant: 'error' },
-}
 
 const alertIcon = <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
 const checkIcon = <CheckCircle2 className="size-4 shrink-0 text-status-success" aria-hidden="true" />
@@ -299,7 +290,7 @@ export default function PurchaseRequestsPage() {
                   </thead>
                   <tbody className="divide-y divide-border">
                     {prData.data.map((pr) => {
-                      const meta = PR_STATUS_META[pr.status]
+                      const meta = getPrStatusMeta(pr.status)
                       return (
                         <tr key={pr.id} className="hover:bg-secondary/35">
                           <td className="px-5 py-3 font-medium tabular-nums text-foreground">

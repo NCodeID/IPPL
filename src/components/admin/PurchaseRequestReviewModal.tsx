@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import X from 'lucide-react/icons/x'
 import { Skeleton } from '@/components/Skeleton'
-import { StatusBadge, type StatusBadgeVariant } from '@/components/StatusBadge'
+import { StatusBadge } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import {
@@ -12,21 +12,13 @@ import {
 } from '@/lib/adminApi'
 import { isRequestCanceled } from '@/lib/dashboardApi'
 import { formatRupiah, formatShortDateTime } from '@/lib/format'
+import { getPrStatusMeta } from '@/lib/prStatus'
 import { extractApiErrorMessage } from '@/lib/kasirApi'
 
 interface PurchaseRequestReviewModalProps {
   prId: number | null
   onClose: () => void
   onCompleted: (message: string) => void
-}
-
-const PR_STATUS_META: Record<
-  PurchaseRequestDetail['status'],
-  { label: string; variant: StatusBadgeVariant }
-> = {
-  pending: { label: 'Menunggu', variant: 'warning' },
-  approved: { label: 'Disetujui', variant: 'success' },
-  rejected: { label: 'Ditolak', variant: 'error' },
 }
 
 const closeIcon = <X className="size-4" aria-hidden="true" />
@@ -122,7 +114,7 @@ export function PurchaseRequestReviewModal({
     }
   }
 
-  const statusMeta = detail ? PR_STATUS_META[detail.status] : null
+  const statusMeta = detail ? getPrStatusMeta(detail.status) : null
 
   return (
     <div

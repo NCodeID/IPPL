@@ -6,7 +6,7 @@ import RefreshCw from 'lucide-react/icons/refresh-cw'
 import Trash2 from 'lucide-react/icons/trash-2'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/Skeleton'
-import { StatusBadge, type StatusBadgeVariant } from '@/components/StatusBadge'
+import { StatusBadge } from '@/components/StatusBadge'
 import { WorkspaceTabs } from '@/components/WorkspaceTabs'
 import { Button } from '@/components/ui/button'
 import {
@@ -38,6 +38,7 @@ import {
   type PurchaseRequestRow,
 } from '@/lib/dashboardApi'
 import { formatNumber, formatRupiah, formatShortDateTime } from '@/lib/format'
+import { getPrStatusMeta } from '@/lib/prStatus'
 
 const GUDANG_TABS: readonly WorkspaceTabItem[] = [
   { id: 'purchase-requests', label: 'Purchase Request' },
@@ -47,15 +48,6 @@ const GUDANG_TABS: readonly WorkspaceTabItem[] = [
 
 type PrStatusFilter = 'all' | 'pending' | 'approved' | 'rejected'
 type SettlementStatusFilter = 'all' | 'pending_settlement' | 'completed'
-
-const PR_STATUS_META: Record<
-  PurchaseRequestRow['status'],
-  { label: string; variant: StatusBadgeVariant }
-> = {
-  pending: { label: 'Menunggu', variant: 'warning' },
-  approved: { label: 'Disetujui', variant: 'success' },
-  rejected: { label: 'Ditolak', variant: 'error' },
-}
 
 const alertIcon = <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
 
@@ -411,7 +403,7 @@ export default function GudangDashboard() {
             ) : (
               <div className="divide-y divide-border">
                 {requests.map((pr) => {
-                  const meta = PR_STATUS_META[pr.status]
+                  const meta = getPrStatusMeta(pr.status)
                   const isSelected = pr.id === selectedPrId
                   return (
                     <button
@@ -462,8 +454,8 @@ export default function GudangDashboard() {
                     <dd className="flex items-center gap-2 font-semibold tabular-nums text-foreground">
                       <span>{prDetail.request_number}</span>
                       <StatusBadge
-                        variant={PR_STATUS_META[prDetail.status].variant}
-                        label={PR_STATUS_META[prDetail.status].label}
+                        variant={getPrStatusMeta(prDetail.status).variant}
+                        label={getPrStatusMeta(prDetail.status).label}
                       />
                     </dd>
                   </div>

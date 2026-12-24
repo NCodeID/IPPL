@@ -1,3 +1,4 @@
+import type { PrStatus } from '@/lib/prStatus'
 import type { PaginationMeta, TableItem } from '@/lib/dashboardApi'
 import type { DashboardPeriod } from '@/lib/format'
 import { http } from '@/lib/http'
@@ -86,7 +87,7 @@ export interface PurchaseRequestDetailItem {
 export interface PurchaseRequestDetail {
   id: number
   request_number: string
-  status: 'pending' | 'approved' | 'rejected'
+  status: PrStatus
   note: string | null
   requester: { id: number; name: string; role: string | null } | null
   approver: { id: number; name: string; role: string | null } | null
