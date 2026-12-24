@@ -53,7 +53,7 @@ try {
     $app = require 'bootstrap/app.php';
     $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
     $db = $app->make('db')->connection();
-    if (!$app->environment('testing') || $app->configurationIsCached() || $db->getDatabaseName() !== 'pos_runner_test' || $db->getConfig('host') !== '127.0.0.1' || $db->scalar('SELECT @@server_uuid') !== '55729f10-e899-11f1-b151-00155dac688b') {
+    if (!$app->environment('testing') || $app->configurationIsCached() || $db->getDatabaseName() !== 'pos_runner_test' || $db->getConfig('host') !== '127.0.0.1' || $db->scalar('SELECT @@server_uuid') !== getenv('EXPECTED_SERVER_UUID')) {
         throw new RuntimeException('Unsafe cash concurrency target');
     }
     echo 'READY:'.$db->scalar('SELECT CONNECTION_ID()').PHP_EOL;
@@ -80,7 +80,7 @@ PHP;
             foreach ($requests as $request) {
                 $stream = new InputStream;
                 $stream->write(json_encode($request, JSON_THROW_ON_ERROR)."\n");
-                $process = new Process([PHP_BINARY, '-r', $script], base_path());
+                $process = new Process([PHP_BINARY, '-r', $script], base_path(), ['EXPECTED_SERVER_UUID' => DB::scalar('SELECT @@server_uuid')]);
                 $process->setInput($stream);
                 $process->setTimeout(30);
                 $process->start();

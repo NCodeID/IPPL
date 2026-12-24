@@ -52,7 +52,7 @@ test('missing or unsafe QRIS configuration cannot freeze an order', function (st
     Http::assertNothingSent();
 })->with([['services.midtrans.server_key', null], ['services.midtrans.server_key', 'Mid-server-production'], ['services.midtrans.merchant_id', ''], ['services.midtrans.merchant_id', 'BAD MERCHANT'], ['services.midtrans.payment_method_id', null], ['app.key', 'base64:invalid'], ['app.key', 'short']]);
 
-test('unavailable or ambiguous Snap creation leaves one pending intent without replacement', function (string $failure) {
+test('unavailable or ambiguous Snap creation leaves one pending intent and retries only with the same reference', function (string $failure) {
     $actor = qrisPaymentUser();
     $order = cashPaymentOrder($actor);
     $fake = match ($failure) {
@@ -64,11 +64,12 @@ test('unavailable or ambiguous Snap creation leaves one pending intent without r
 
     $response = $this->actingAs($actor, 'sanctum')->postJson('/api/orders/'.$order->id.'/payments', ['method' => 'qris']);
     expect($response->status())->toBeIn([202, 503]);
-    $this->postJson('/api/orders/'.$order->id.'/payments', ['method' => 'qris'])->assertStatus(202);
+    // DPPL 5.4.5: selama belum punya snap_token, permintaan Snap dikirim lagi untuk payment yang sama.
+    $this->postJson('/api/orders/'.$order->id.'/payments', ['method' => 'qris'])->assertStatus($failure === 'server' ? 503 : 202);
     $this->postJson('/api/orders/'.$order->id.'/payments', ['method' => 'cash', 'tendered_amount' => 200000])->assertConflict();
     expect(Payment::sole()->status)->toBe('pending');
     expect(Payment::sole()->snap_token)->toBeNull();
-    Http::assertSentCount(1);
+    expectSameSnapDispatch(2, Payment::sole());
     $this->assertDatabaseCount('cash_transactions', 0);
 })->with(['timeout', 'server', 'duplicate', 'redirect']);
 
@@ -389,9 +390,9 @@ test('token SQL failure retains an unresolved intent without leaking or redispat
 
     $response = $this->actingAs($actor, 'sanctum')->postJson('/api/orders/'.$order->id.'/payments', ['method' => 'qris'])->assertServiceUnavailable();
     expect($response->getContent())->not->toContain('test-token', 'SB-Mid-server-test-only');
-    $this->postJson('/api/orders/'.$order->id.'/payments', ['method' => 'qris'])->assertStatus(202);
+    $this->postJson('/api/orders/'.$order->id.'/payments', ['method' => 'qris'])->assertServiceUnavailable();
     expect(Payment::sole()->snap_token)->toBeNull();
-    Http::assertSentCount(1);
+    expectSameSnapDispatch(2, Payment::sole());
 });
 
 test('intent insertion failure rolls back initial freeze before any external request', function () {
@@ -410,17 +411,24 @@ test('intent insertion failure rolls back initial freeze before any external req
     Http::assertNothingSent();
 });
 
-test('a simulated crash after local intent commit does not permit a replacement dispatch', function () {
+test('a simulated crash after local intent commit is retried for the same intent, never a replacement', function () {
     $actor = qrisPaymentUser();
     $order = cashPaymentOrder($actor);
-    Http::fake(['https://app.sandbox.midtrans.com/snap/v1/transactions' => function () {
-        throw new RuntimeException('Simulated process failure after intent commit');
+    $calls = 0;
+    Http::fake(['https://app.sandbox.midtrans.com/snap/v1/transactions' => function () use (&$calls) {
+        if (++$calls === 1) {
+            throw new RuntimeException('Simulated process failure after intent commit');
+        }
+
+        return Http::response(['token' => 'test-token', 'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v4/redirection/test-token'], 201);
     }]);
 
     $this->actingAs($actor, 'sanctum')->postJson('/api/orders/'.$order->id.'/payments', ['method' => 'qris'])->assertServerError();
-    $this->postJson('/api/orders/'.$order->id.'/payments', ['method' => 'qris'])->assertStatus(202);
+    $reference = Payment::sole()->payment_reference;
+    $this->postJson('/api/orders/'.$order->id.'/payments', ['method' => 'qris'])->assertCreated();
+    expect(Payment::sole()->payment_reference)->toBe($reference);
     expect(Payment::sole()->status)->toBe('pending');
-    expect(Payment::sole()->snap_token)->toBeNull();
+    expect(Payment::sole()->snap_token)->toBe('test-token');
     $this->assertDatabaseCount('cash_transactions', 0);
 });
 

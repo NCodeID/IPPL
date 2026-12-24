@@ -52,3 +52,11 @@ function qrisInitiate($test, User $actor, ?Order $order = null): Payment
 
     return $order->payments()->sole();
 }
+
+/** Setiap kirim ulang harus membawa order_id dan nominal payment yang sama. */
+function expectSameSnapDispatch(int $count, Payment $payment): void
+{
+    Http::assertSentCount($count);
+    expect(Http::recorded()->map(fn (array $pair) => $pair[0]['transaction_details'])->unique()->values()->all())
+        ->toBe([['order_id' => $payment->payment_reference, 'gross_amount' => $payment->amount]]);
+}
