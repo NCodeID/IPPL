@@ -22,6 +22,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -1070,6 +1071,26 @@ class OrderController extends Controller
         if (! $created && ($payment->status === 'success' || $payment->snap_token !== null)) {
             return $this->qrisResponse($current, $payment, $settings, 200, true);
         }
+
+        // Satu payment hanya boleh punya satu permintaan Snap yang sedang berjalan.
+        $lock = Cache::lock('qris-dispatch:'.$payment->id, 30);
+        if (! $lock->get()) {
+            return $this->qrisResponse($current, $payment, $settings, 202);
+        }
+        try {
+            $payment->refresh();
+            if ($payment->status === 'success' || $payment->snap_token !== null) {
+                return $this->qrisResponse($current->refresh(), $payment, $settings, 200, true);
+            }
+
+            return $this->dispatchSnap($current, $payment, $settings, $actor);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function dispatchSnap(Order $current, Payment $payment, array $settings, int $actor): JsonResponse
+    {
         try {
             $response = $this->qrisHttp($settings)->post('https://app.sandbox.midtrans.com/snap/v1/transactions', [
                 'transaction_details' => ['order_id' => $payment->payment_reference, 'gross_amount' => $payment->amount],
