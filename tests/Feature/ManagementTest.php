@@ -6,6 +6,7 @@
 
 use App\Models\Ingredient;
 use App\Models\Permission;
+use App\Models\Role;
 use App\Models\Table;
 use App\Models\Unit;
 use App\Models\User;
@@ -126,4 +127,24 @@ test('bahan nonaktif tidak bisa diajukan di purchase request', function () {
     mg($this, 'gudang')->postJson('/api/purchase-requests', ['items' => [
         ['ingredient_id' => $ingredient->id, 'estimated_quantity' => 1, 'estimated_price' => 1000],
     ]])->assertUnprocessable()->assertJsonValidationErrors('items.0.ingredient_id');
+});
+
+test('role bawaan tidak bisa dihapus atau diganti namanya tetapi hak aksesnya bisa diatur', function (string $name) {
+    $role = Role::where('name', $name)->firstOrFail();
+
+    mg($this)->deleteJson("/api/roles/{$role->id}")->assertUnprocessable()->assertJsonPath('message', 'Role bawaan sistem tidak boleh dihapus.');
+    $this->putJson("/api/roles/{$role->id}", ['name' => $name.'-baru'])
+        ->assertUnprocessable()->assertJsonValidationErrors(['name' => 'Nama role bawaan sistem tidak boleh diganti.']);
+    $this->putJson("/api/roles/{$role->id}", ['name' => $name, 'permissions' => $role->permissions->pluck('id')->all()])->assertOk();
+
+    expect($role->fresh()->name)->toBe($name);
+})->with(['admin', 'akuntan', 'kasir', 'dapur', 'runner', 'gudang']);
+
+test('role buatan sendiri tetap bisa diganti nama dan dihapus', function () {
+    $id = mg($this)->postJson('/api/roles', ['name' => 'magang'])->assertCreated()->json('id');
+
+    $this->putJson("/api/roles/{$id}", ['name' => 'pelatihan'])->assertOk();
+    $this->deleteJson("/api/roles/{$id}")->assertNoContent();
+    mg($this)->postJson('/api/roles', ['name' => 'kasir'])
+        ->assertUnprocessable()->assertJsonValidationErrors(['name' => 'Nama role sudah dipakai.']);
 });

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Rbac;
 use App\Http\Controllers\Controller;
 use App\Models\Role;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use OpenApi\Attributes as OA;
 
 class RoleController extends Controller
@@ -107,7 +108,7 @@ class RoleController extends Controller
     {
         $request->validate([
             'name' => 'required|string|max:255|unique:roles,name',
-        ]);
+        ], ['name.unique' => 'Nama role sudah dipakai.']);
 
         $role = Role::create(['name' => $request->name]);
 
@@ -198,7 +199,11 @@ class RoleController extends Controller
             'name' => 'sometimes|string|max:255|unique:roles,name,'.$role->id,
             'permissions' => 'sometimes|array',
             'permissions.*' => 'exists:permissions,id',
-        ]);
+        ], ['name.unique' => 'Nama role sudah dipakai.']);
+
+        if ($request->has('name') && $request->name !== $role->name && in_array($role->name, Role::SYSTEM_ROLES, true)) {
+            throw ValidationException::withMessages(['name' => 'Nama role bawaan sistem tidak boleh diganti.']);
+        }
 
         if ($request->has('name')) {
             $role->update(['name' => $request->name]);
@@ -241,6 +246,10 @@ class RoleController extends Controller
     )]
     public function destroy(Role $role)
     {
+        if (in_array($role->name, Role::SYSTEM_ROLES, true)) {
+            return response()->json(['message' => 'Role bawaan sistem tidak boleh dihapus.'], 422);
+        }
+
         $role->permissions()->detach();
         $role->delete();
 

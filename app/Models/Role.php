@@ -27,6 +27,9 @@ use OpenApi\Attributes as OA;
 )]
 class Role extends Model
 {
+    /** Role bawaan: route memeriksa namanya, jadi tidak boleh diganti atau dihapus. */
+    public const SYSTEM_ROLES = ['admin', 'akuntan', 'kasir', 'dapur', 'runner', 'gudang'];
+
     use HasFactory;
 
     public function users(): HasMany
