@@ -1,6 +1,6 @@
 import type { PrStatus } from '@/lib/prStatus'
 import { isAxiosError } from 'axios'
-import type { DashboardPeriod } from '@/lib/format'
+import type { ReportPeriod } from '@/lib/format'
 import { http } from '@/lib/http'
 
 export interface PaginationMeta {
@@ -100,6 +100,7 @@ export interface FinanceTransactionRow {
   id: number
   amount: number
   transacted_at: string | null
+  description: string | null
   category: {
     id: number
     name: string
@@ -297,10 +298,7 @@ export function isRequestCanceled(err: unknown): boolean {
 }
 
 export async function fetchSalesReports(
-  params: {
-    period?: DashboardPeriod
-    start_date?: string
-    end_date?: string
+  params: Partial<ReportPeriod> & {
     search?: string
     payment_method?: 'cash' | 'qris' | 'transfer' | 'card'
     page?: number
@@ -313,10 +311,7 @@ export async function fetchSalesReports(
 }
 
 export async function fetchBestSellers(
-  params: {
-    period?: DashboardPeriod
-    start_date?: string
-    end_date?: string
+  params: Partial<ReportPeriod> & {
     search?: string
     category_id?: number
     sort?: 'quantity' | 'revenue' | 'contribution'

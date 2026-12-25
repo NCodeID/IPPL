@@ -60,6 +60,13 @@ function toLocalYmd(date: Date): string {
   return `${year}-${month}-${day}`
 }
 
+/** Periode laporan: pilihan cepat, atau rentang tanggal sendiri. */
+export interface ReportPeriod {
+  period: DashboardPeriod | 'custom'
+  start_date?: string
+  end_date?: string
+}
+
 export function getPeriodRange(period: DashboardPeriod): { dateFrom: string; dateTo: string } {
   const now = new Date()
   const dateTo = toLocalYmd(now)

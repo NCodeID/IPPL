@@ -871,7 +871,7 @@ export default function AdminDashboard() {
       />
       <BestSellerDetailModal
         productId={bestSellerProductId}
-        period={period}
+        period={{ period }}
         onClose={() => setBestSellerProductId(null)}
       />
       <PurchaseRequestReviewModal

@@ -7,6 +7,7 @@ import TrendingUp from 'lucide-react/icons/trending-up'
 import { BestSellerDetailModal } from '@/components/admin/BestSellerDetailModal'
 import { SalesReportDetailModal } from '@/components/admin/SalesReportDetailModal'
 import { PageHeader } from '@/components/PageHeader'
+import { PeriodFilter } from '@/components/PeriodFilter'
 import { Skeleton } from '@/components/Skeleton'
 import { StatusBadge } from '@/components/StatusBadge'
 import { WorkspaceTabs } from '@/components/WorkspaceTabs'
@@ -20,27 +21,12 @@ import {
   type BestSellerResponse,
   type SalesReportResponse,
 } from '@/lib/dashboardApi'
-import {
-  formatNumber,
-  formatRupiah,
-  formatShortDateTime,
-  type DashboardPeriod,
-} from '@/lib/format'
-import {
-  extractApiErrorMessage,
-  fetchCategories,
-  type CatalogCategory,
-} from '@/lib/kasirApi'
+import { formatNumber, formatRupiah, formatShortDateTime, type ReportPeriod } from '@/lib/format'
+import { extractApiErrorMessage, fetchCategories, type CatalogCategory } from '@/lib/kasirApi'
 
 const SALES_TABS: readonly WorkspaceTabItem[] = [
   { id: 'reports', label: 'Laporan penjualan' },
   { id: 'best-sellers', label: 'Produk terlaris' },
-]
-
-const PERIOD_OPTIONS: readonly { id: DashboardPeriod; label: string }[] = [
-  { id: 'today', label: 'Hari ini' },
-  { id: '7days', label: '7 hari' },
-  { id: 'this_month', label: 'Bulan ini' },
 ]
 
 type PaymentMethodFilter = 'all' | 'cash' | 'qris' | 'transfer' | 'card'
@@ -53,7 +39,7 @@ const trendDownIcon = <TrendingDown className="size-3.5 shrink-0" aria-hidden="t
 
 export default function SalesReportsPage() {
   const [activeTab, setActiveTab] = useUrlTab(SALES_TABS)
-  const [period, setPeriod] = useState<DashboardPeriod>('this_month')
+  const [period, setPeriod] = useState<ReportPeriod>({ period: 'this_month' })
   const [refreshTick, setRefreshTick] = useState(0)
 
   const [searchInput, setSearchInput] = useState('')
@@ -104,7 +90,7 @@ export default function SalesReportsPage() {
       if (activeTab === 'reports') {
         const data = await fetchSalesReports(
           {
-            period,
+            ...period,
             search: debouncedSearch || undefined,
             payment_method: methodFilter === 'all' ? undefined : methodFilter,
             page: reportPage,
@@ -116,7 +102,7 @@ export default function SalesReportsPage() {
       } else {
         const data = await fetchBestSellers(
           {
-            period,
+            ...period,
             search: debouncedSearch || undefined,
             category_id: categoryId === 'all' ? undefined : categoryId,
             sort: sortBy,
@@ -139,7 +125,16 @@ export default function SalesReportsPage() {
       })
 
     return () => controller.abort()
-  }, [activeTab, period, debouncedSearch, methodFilter, reportPage, categoryId, sortBy, refreshTick])
+  }, [
+    activeTab,
+    period,
+    debouncedSearch,
+    methodFilter,
+    reportPage,
+    categoryId,
+    sortBy,
+    refreshTick,
+  ])
 
   const maxBestSellerRevenue = useMemo(
     () => (bestSellers?.data ?? []).reduce((max, item) => Math.max(max, item.total_revenue), 0),
@@ -154,33 +149,14 @@ export default function SalesReportsPage() {
         subtitle="Rekap transaksi penjualan per periode dan performa menu terlaris."
         actions={
           <>
-            <div
-              role="group"
-              aria-label="Filter periode laporan"
-              className="inline-flex items-center rounded-lg border border-border bg-card p-1"
-            >
-              {PERIOD_OPTIONS.map((option) => {
-                const active = option.id === period
-                return (
-                  <button
-                    key={option.id}
-                    type="button"
-                    onClick={() => {
-                      setPeriod(option.id)
-                      setReportPage(1)
-                    }}
-                    aria-pressed={active}
-                    className={
-                      active
-                        ? 'cursor-pointer rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground transition-colors'
-                        : 'cursor-pointer rounded-md px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground'
-                    }
-                  >
-                    {option.label}
-                  </button>
-                )
-              })}
-            </div>
+            <PeriodFilter
+              label="Filter periode laporan"
+              value={period}
+              onChange={(next) => {
+                setPeriod(next)
+                setReportPage(1)
+              }}
+            />
             <Button
               type="button"
               variant="outline"
@@ -545,10 +521,7 @@ export default function SalesReportsPage() {
         </div>
       ) : null}
 
-      <SalesReportDetailModal
-        orderId={selectedOrderId}
-        onClose={() => setSelectedOrderId(null)}
-      />
+      <SalesReportDetailModal orderId={selectedOrderId} onClose={() => setSelectedOrderId(null)} />
       <BestSellerDetailModal
         productId={selectedProductId}
         period={period}

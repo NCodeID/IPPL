@@ -519,7 +519,7 @@ export default function AkuntanDashboard() {
       />
       <BestSellerDetailModal
         productId={bestSellerProductId}
-        period={period}
+        period={{ period }}
         onClose={() => setBestSellerProductId(null)}
       />
       <ReceiptModal paymentId={receiptPaymentId} onClose={() => setReceiptPaymentId(null)} />

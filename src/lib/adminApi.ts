@@ -1,6 +1,6 @@
 import type { PrStatus } from '@/lib/prStatus'
 import type { PaginationMeta, TableItem } from '@/lib/dashboardApi'
-import type { DashboardPeriod } from '@/lib/format'
+import type { ReportPeriod } from '@/lib/format'
 import { http } from '@/lib/http'
 
 export interface SalesReportDetailItem {
@@ -124,7 +124,7 @@ export async function fetchSalesReportDetail(
 
 export async function fetchBestSellerDetail(
   productId: number,
-  params: { period?: DashboardPeriod },
+  params: ReportPeriod,
   signal?: AbortSignal,
 ): Promise<BestSellerDetail> {
   const { data } = await http.get<{ data: BestSellerDetail }>(`/api/best-sellers/${productId}`, {
@@ -370,7 +370,13 @@ export interface ManagedUser {
 }
 
 export async function fetchUsers(
-  params: { search?: string; role_id?: number; is_active?: boolean; page?: number; per_page?: number },
+  params: {
+    search?: string
+    role_id?: number
+    is_active?: boolean
+    page?: number
+    per_page?: number
+  },
   signal?: AbortSignal,
 ): Promise<PaginatedLaravelResponse<ManagedUser>> {
   const { data } = await http.get<PaginatedLaravelResponse<ManagedUser>>('/api/users', {
@@ -441,7 +447,10 @@ export async function updateCategory(
   categoryId: number,
   payload: { name?: string; is_active?: boolean },
 ): Promise<ManagedCategory> {
-  const { data } = await http.put<{ data: ManagedCategory }>(`/api/categories/${categoryId}`, payload)
+  const { data } = await http.put<{ data: ManagedCategory }>(
+    `/api/categories/${categoryId}`,
+    payload,
+  )
   return data.data
 }
 
