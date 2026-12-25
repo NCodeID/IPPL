@@ -688,6 +688,7 @@ class OrderController extends Controller
         $errors = [];
         $demand = [];
         $ingredientNames = [];
+        $menuNames = [];
 
         foreach ($quantities as $productId => $quantity) {
             $product = $products->get($productId);
@@ -711,6 +712,7 @@ class OrderController extends Controller
                 $required = bcmul((string) $recipe->quantity_required, (string) $quantity, 2);
                 $demand[$ingredientId] = bcadd($demand[$ingredientId] ?? '0', $required, 2);
                 $ingredientNames[$ingredientId] = $recipe->ingredient->name;
+                $menuNames[$ingredientId][$productId] = $product->name;
             }
         }
 
@@ -744,7 +746,7 @@ class OrderController extends Controller
             }
 
             if (bccomp($required, (string) $ingredient->stock, 2) > 0) {
-                $stockErrors[] = "Stok {$ingredient->name} tidak mencukupi untuk pesanan ini.";
+                $stockErrors[] = "Stok {$ingredient->name} tidak mencukupi untuk pesanan ini (menu: ".implode(', ', $menuNames[$ingredientId]).').';
             }
         }
 

@@ -181,3 +181,19 @@ test('mutasi kas menampilkan keterangan dan tanggal yang diisi', function () {
     $this->getJson('/api/finance/transactions?date_from=2026-12-01&date_to=2026-12-01')
         ->assertOk()->assertJsonPath('data.0.description', 'Beli gas');
 });
+
+test('stok kurang karena gabungan menu menyebut bahan dan menunya', function () {
+    $unit = Unit::create(['code' => 'ikat', 'name' => 'Ikat']);
+    $ingredient = Ingredient::create(['unit_id' => $unit->id, 'name' => 'Sawi uji', 'unit_cost' => 1, 'stock' => 1, 'is_active' => true]);
+    $category = Category::create(['name' => 'Uji']);
+    $items = [];
+    foreach (['Capcay uji', 'Tumis uji'] as $name) {
+        $product = Product::create(['category_id' => $category->id, 'name' => $name, 'price' => 1000]);
+        $product->recipes()->create(['ingredient_id' => $ingredient->id, 'quantity_required' => 1]);
+        $items[] = ['product_id' => $product->id, 'quantity' => 1];
+    }
+
+    mg($this, 'kasir')->postJson('/api/orders', ['order_type' => 'takeaway', 'customer_name' => 'Uji', 'items' => $items])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.stock.0', 'Stok Sawi uji tidak mencukupi untuk pesanan ini (menu: Capcay uji, Tumis uji).');
+});
