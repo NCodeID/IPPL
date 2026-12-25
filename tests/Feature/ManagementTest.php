@@ -4,6 +4,7 @@
 | Pengelolaan data: satuan (UC-09), user (UC-03), hak akses (UC-04), meja (UC-08), bahan baku (UC-10).
 */
 
+use App\Models\CashCategory;
 use App\Models\Category;
 use App\Models\Ingredient;
 use App\Models\Permission;
@@ -168,4 +169,15 @@ test('semua bahan pada resep bisa dihapus', function () {
     mg($this)->putJson("/api/products/{$product->id}/recipes", ['recipes' => []])->assertOk();
 
     expect($product->recipes()->count())->toBe(0);
+});
+
+test('mutasi kas menampilkan keterangan dan tanggal yang diisi', function () {
+    $category = CashCategory::where('name', 'Operasional')->firstOrFail();
+
+    mg($this, 'akuntan')->postJson('/api/finance/transactions', [
+        'cash_category_id' => $category->id, 'amount' => 5000, 'description' => 'Beli gas', 'transacted_at' => '2026-12-01T10:00:00',
+    ])->assertCreated();
+
+    $this->getJson('/api/finance/transactions?date_from=2026-12-01&date_to=2026-12-01')
+        ->assertOk()->assertJsonPath('data.0.description', 'Beli gas');
 });
