@@ -18,6 +18,9 @@ import {
   serveOrder,
   type TablesSummary,
 } from '@/lib/kasirApi'
+import { getOrderStatusMeta } from '@/lib/orderStatus'
+import { matchesSearch } from '@/lib/search'
+import { Input } from '@/components/ui/input'
 
 type TableFilter = 'all' | TableItem['status']
 
@@ -48,6 +51,7 @@ export default function RunnerDashboard() {
   const [activeTab, setActiveTab] = useUrlTab(RUNNER_TABS)
   const [tableFilter, setTableFilter] = useState<TableFilter>('all')
   const [refreshTick, setRefreshTick] = useState(0)
+  const [tableSearch, setTableSearch] = useState('')
   const [autoRefresh, setAutoRefresh] = useState(true)
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -153,9 +157,17 @@ export default function RunnerDashboard() {
   )
 
   const filteredTables = useMemo(() => {
-    if (tableFilter === 'all') return tables
-    return tables.filter((table) => table.status === tableFilter)
-  }, [tables, tableFilter])
+    return tables.filter(
+      (table) =>
+        (tableFilter === 'all' || table.status === tableFilter) &&
+        matchesSearch(
+          tableSearch,
+          `meja ${table.number}`,
+          table.customer_name,
+          table.order?.order_number,
+        ),
+    )
+  }, [tables, tableFilter, tableSearch])
 
   const readyCount = useMemo(
     () => tables.filter((table) => table.order?.order_status === 'ready').length,
@@ -279,6 +291,14 @@ export default function RunnerDashboard() {
               </span>
             </div>
 
+            <Input
+              type="search"
+              value={tableSearch}
+              onChange={(e) => setTableSearch(e.target.value)}
+              placeholder="Cari meja atau pelanggan..."
+              aria-label="Cari meja"
+              className="h-9 max-w-xs bg-card text-sm"
+            />
             <div className="inline-flex rounded-lg border border-border bg-secondary/60 p-0.5 text-xs">
               {TABLE_FILTERS.map((filter) => (
                 <button
@@ -341,7 +361,7 @@ export default function RunnerDashboard() {
                         <p className="mt-0.5 text-[11px] text-muted-foreground">
                           {isReady
                             ? 'Siap antar — tandai sudah disajikan'
-                            : `Status pesanan: ${order.order_status}`}
+                            : `Status pesanan: ${getOrderStatusMeta(order.order_status).label}`}
                         </p>
                       </div>
                     ) : (

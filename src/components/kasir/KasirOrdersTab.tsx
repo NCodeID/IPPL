@@ -4,14 +4,12 @@ import CheckCircle2 from 'lucide-react/icons/check-circle-2'
 import { Skeleton } from '@/components/Skeleton'
 import { StatusBadge } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
-import {
-  fetchOrderMonitor,
-  isRequestCanceled,
-  type OrderMonitorResponse,
-} from '@/lib/dashboardApi'
+import { fetchOrderMonitor, isRequestCanceled, type OrderMonitorResponse } from '@/lib/dashboardApi'
 import { formatShortTime } from '@/lib/format'
 import { getOrderStatusMeta } from '@/lib/orderStatus'
 import { extractApiErrorMessage, serveOrder } from '@/lib/kasirApi'
+import { matchesSearch } from '@/lib/search'
+import { Input } from '@/components/ui/input'
 
 interface KasirOrdersTabProps {
   refreshTick: number
@@ -31,7 +29,9 @@ const MONITOR_FILTERS: { id: MonitorFilter; label: string }[] = [
 ]
 
 const alertIcon = <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
-const checkIcon = <CheckCircle2 className="size-4 shrink-0 text-status-success" aria-hidden="true" />
+const checkIcon = (
+  <CheckCircle2 className="size-4 shrink-0 text-status-success" aria-hidden="true" />
+)
 
 export function KasirOrdersTab({
   refreshTick,
@@ -40,6 +40,7 @@ export function KasirOrdersTab({
   onLoadingChange,
 }: KasirOrdersTabProps) {
   const [statusFilter, setStatusFilter] = useState<MonitorFilter>('all')
+  const [search, setSearch] = useState('')
   const [localReload, setLocalReload] = useState(0)
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -99,6 +100,15 @@ export function KasirOrdersTab({
   }
 
   const orders = monitor?.data ?? []
+
+  const visibleOrders = orders.filter((order) =>
+    matchesSearch(
+      search,
+      order.order_number,
+      order.customer_name,
+      order.table_number === null ? 'takeaway' : `meja ${order.table_number}`,
+    ),
+  )
 
   return (
     <section
@@ -166,6 +176,14 @@ export function KasirOrdersTab({
             Monitor pesanan ({monitor?.counts.total ?? 0})
           </h2>
 
+          <Input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari no. order, pelanggan, atau meja..."
+            aria-label="Cari pesanan"
+            className="h-9 max-w-xs bg-card text-sm"
+          />
           <div
             role="group"
             aria-label="Filter status pesanan"
@@ -174,9 +192,7 @@ export function KasirOrdersTab({
             {MONITOR_FILTERS.map((filter) => {
               const active = filter.id === statusFilter
               const count =
-                filter.id === 'all'
-                  ? monitor?.counts.total
-                  : monitor?.counts.by_status[filter.id]
+                filter.id === 'all' ? monitor?.counts.total : monitor?.counts.by_status[filter.id]
               return (
                 <button
                   key={filter.id}
@@ -203,7 +219,7 @@ export function KasirOrdersTab({
             <Skeleton className="h-10 w-full" />
             <Skeleton className="h-10 w-full" />
           </div>
-        ) : orders.length === 0 ? (
+        ) : visibleOrders.length === 0 ? (
           <p className="p-8 text-center text-sm text-muted-foreground">
             Belum ada pesanan aktif sesuai filter saat ini.
           </p>
@@ -222,12 +238,10 @@ export function KasirOrdersTab({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {orders.map((order) => {
+                {visibleOrders.map((order) => {
                   const meta = getOrderStatusMeta(order.status)
-                  const isTakeawayReady =
-                    order.status === 'ready' && order.table_number === null
-                  const isDineInReady =
-                    order.status === 'ready' && order.table_number !== null
+                  const isTakeawayReady = order.status === 'ready' && order.table_number === null
+                  const isDineInReady = order.status === 'ready' && order.table_number !== null
 
                   return (
                     <tr key={order.id} className="hover:bg-secondary/35">
@@ -263,9 +277,7 @@ export function KasirOrdersTab({
                               type="button"
                               size="sm"
                               disabled={servingId === order.id}
-                              onClick={() =>
-                                void handleServeTakeaway(order.id, order.order_number)
-                              }
+                              onClick={() => void handleServeTakeaway(order.id, order.order_number)}
                               className="h-7 cursor-pointer rounded bg-primary px-2.5 text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
                             >
                               {servingId === order.id ? 'Menyerahkan...' : 'Serahkan'}

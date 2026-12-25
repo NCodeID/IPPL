@@ -37,6 +37,7 @@ import {
 import { formatNumber, formatRupiah, formatShortTime } from '@/lib/format'
 import { extractApiErrorMessage } from '@/lib/kasirApi'
 import { getOrderStatusMeta } from '@/lib/orderStatus'
+import { matchesSearch } from '@/lib/search'
 
 const ORDERS_TABS: readonly WorkspaceTabItem[] = [
   { id: 'monitor', label: 'Monitor pesanan' },
@@ -67,6 +68,8 @@ export default function OrdersPage() {
   const [completedOrders, setCompletedOrders] = useState<OrderMonitorRow[]>([])
 
   const [detailOrderId, setDetailOrderId] = useState<number | null>(null)
+  const [orderSearch, setOrderSearch] = useState('')
+  const [tableSearch, setTableSearch] = useState('')
 
   const [tables, setTables] = useState<TableItem[]>([])
   const [tablesLoading, setTablesLoading] = useState(false)
@@ -90,12 +93,16 @@ export default function OrdersPage() {
 
     const load =
       statusFilter === 'completed'
-        ? fetchOrderMonitor({ status: 'completed', per_page: 50 }, controller.signal).then((res) => {
-            if (!controller.signal.aborted) setCompletedOrders(res.data)
-          })
-        : fetchCashierCheckout({ view: 'all_unpaid', per_page: 50 }, controller.signal).then((res) => {
-            if (!controller.signal.aborted) setUnpaidData(res)
-          })
+        ? fetchOrderMonitor({ status: 'completed', per_page: 50 }, controller.signal).then(
+            (res) => {
+              if (!controller.signal.aborted) setCompletedOrders(res.data)
+            },
+          )
+        : fetchCashierCheckout({ view: 'all_unpaid', per_page: 50 }, controller.signal).then(
+            (res) => {
+              if (!controller.signal.aborted) setUnpaidData(res)
+            },
+          )
 
     load
       .catch((err) => {
@@ -190,9 +197,27 @@ export default function OrdersPage() {
 
   const filteredOrders = useMemo(() => {
     const rows = unpaidData?.data ?? []
-    if (statusFilter === 'all') return rows
-    return rows.filter((row) => row.status === statusFilter)
-  }, [unpaidData, statusFilter])
+    return rows.filter(
+      (row) =>
+        (statusFilter === 'all' || row.status === statusFilter) &&
+        matchesSearch(
+          orderSearch,
+          row.order_number,
+          row.customer_name,
+          row.table ? `meja ${row.table.number}` : 'takeaway',
+        ),
+    )
+  }, [unpaidData, statusFilter, orderSearch])
+
+  const visibleCompleted = completedOrders.filter((order) =>
+    matchesSearch(
+      orderSearch,
+      order.order_number,
+      order.customer_name,
+      order.table_number === null ? 'takeaway' : `meja ${order.table_number}`,
+    ),
+  )
+  const visibleTables = tables.filter((t) => matchesSearch(tableSearch, `meja ${t.number}`))
 
   const isBusy = activeTab === 'monitor' ? monitorLoading : tablesLoading
 
@@ -291,6 +316,14 @@ export default function OrdersPage() {
               <h2 className="text-sm font-semibold text-foreground">
                 Antrean pesanan aktif ({filteredOrders.length})
               </h2>
+              <Input
+                type="search"
+                value={orderSearch}
+                onChange={(e) => setOrderSearch(e.target.value)}
+                placeholder="Cari no. order, pelanggan, atau meja..."
+                aria-label="Cari pesanan"
+                className="h-9 max-w-xs bg-card text-sm"
+              />
               <div
                 role="group"
                 aria-label="Filter status pesanan"
@@ -324,7 +357,7 @@ export default function OrdersPage() {
                 <Skeleton className="h-10 w-full" />
               </div>
             ) : statusFilter === 'completed' ? (
-              completedOrders.length === 0 ? (
+              visibleCompleted.length === 0 ? (
                 <div className="px-5 py-12 text-center text-sm text-muted-foreground">
                   Belum ada pesanan selesai.
                 </div>
@@ -342,13 +375,15 @@ export default function OrdersPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {completedOrders.map((order) => (
+                      {visibleCompleted.map((order) => (
                         <tr key={order.id} className="transition-colors hover:bg-secondary/35">
                           <td className="px-5 py-3 font-semibold tabular-nums text-foreground">
                             {order.order_number}
                           </td>
                           <td className="px-4 py-3 text-xs text-muted-foreground">
-                            {order.table_number !== null ? `Meja ${order.table_number}` : 'Takeaway'}
+                            {order.table_number !== null
+                              ? `Meja ${order.table_number}`
+                              : 'Takeaway'}
                           </td>
                           <td className="px-4 py-3 text-foreground">{order.customer_name}</td>
                           <td className="px-4 py-3">
@@ -465,6 +500,15 @@ export default function OrdersPage() {
             </div>
           ) : null}
 
+          <Input
+            type="search"
+            value={tableSearch}
+            onChange={(e) => setTableSearch(e.target.value)}
+            placeholder="Cari nomor meja..."
+            aria-label="Cari meja"
+            className="h-9 max-w-xs bg-card text-sm"
+          />
+
           <form
             onSubmit={handleCreateTable}
             className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-4"
@@ -518,7 +562,7 @@ export default function OrdersPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {tables.map((t) => (
+                    {visibleTables.map((t) => (
                       <tr key={t.id} className="hover:bg-secondary/35">
                         <td className="px-5 py-3 font-semibold tabular-nums text-foreground">
                           Meja {t.number}
@@ -612,7 +656,12 @@ export default function OrdersPage() {
               min: 1,
               max: 50,
             },
-            { key: 'is_active', label: 'Meja aktif', value: editingTable.is_active, type: 'checkbox' },
+            {
+              key: 'is_active',
+              label: 'Meja aktif',
+              value: editingTable.is_active,
+              type: 'checkbox',
+            },
           ]}
           onSave={async (values) => {
             const res = await updateTable(editingTable.id, {
