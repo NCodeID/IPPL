@@ -1365,7 +1365,7 @@ class OrderController extends Controller
     #[OA\Get(
         path: '/api/finance/transactions', operationId: 'financialLedgerHistory', tags: ['Orders'], security: [['sanctum' => []]],
         summary: 'Ledger relasional termasuk kategori nonaktif dan kedua link pembayaran',
-        description: 'Role kasir/admin/akuntan aktif; manage_orders DAN manage_payments DAN manage_cash_transactions terpisah. Filter tanggal memakai transacted_at/timezone aplikasi, tanggal akhir inklusif. data/links/meta; link_consistent adalah struktur/pencatatan, bukan bukti fee final. Tidak menampilkan description/provider secrets.',
+        description: 'Role kasir/admin/akuntan aktif; manage_orders DAN manage_payments DAN manage_cash_transactions terpisah. Filter tanggal memakai transacted_at/timezone aplikasi, tanggal akhir inklusif. data/links/meta; link_consistent adalah struktur/pencatatan, bukan bukti fee final. description hanya untuk baris tanpa pembayaran; provider secrets tidak ditampilkan.',
         parameters: [new OA\QueryParameter(name: 'category_id', schema: new OA\Schema(type: 'integer', minimum: 1)), new OA\QueryParameter(name: 'direction', schema: new OA\Schema(type: 'string', enum: ['in', 'out'])), new OA\QueryParameter(name: 'payment_id', description: 'Mencocokkan payment_id ATAU fee_payment_id', schema: new OA\Schema(type: 'integer', minimum: 1)), new OA\QueryParameter(name: 'date_from', schema: new OA\Schema(type: 'string', format: 'date')), new OA\QueryParameter(name: 'date_to', schema: new OA\Schema(type: 'string', format: 'date')), new OA\QueryParameter(name: 'page', schema: new OA\Schema(type: 'integer', minimum: 1)), new OA\QueryParameter(name: 'per_page', schema: new OA\Schema(type: 'integer', minimum: 1, maximum: 100, default: 15))],
         responses: [new OA\Response(response: 200, description: 'Gross payment, fee tercatat, OTHER atau CONFLICT; kategori/aktor historis nullable'), new OA\Response(response: 401, description: 'Guest'), new OA\Response(response: 403, description: 'Akses ditolak'), new OA\Response(response: 409, description: 'Nilai melampaui integer yang didukung'), new OA\Response(response: 422, description: 'Filter tidak valid')],
     )]
@@ -1391,6 +1391,8 @@ class OrderController extends Controller
             $data = $page->getCollection()->map(fn (object $row): array => [
                 'id' => (int) $row->id, 'amount' => $this->financialInteger($row->amount), 'transacted_at' => $this->financialTime($row->transacted_at),
                 'category' => ['id' => (int) $row->cash_category_id, 'name' => $row->category_name, 'type' => $row->direction, 'is_active' => (bool) $row->category_active],
+                // Keterangan catatan manual dan settlement saja; baris pembayaran bisa memuat data penyedia.
+                'description' => $row->payment_id === null && $row->fee_payment_id === null ? $row->description : null,
                 'link_kind' => $row->link_kind, 'link_consistent' => (bool) $row->link_consistent,
                 'payment' => $row->payment_id === null ? null : ['id' => (int) $row->payment_id, 'reference' => $row->payment_reference, 'status' => $row->payment_status],
                 'fee_payment' => $row->fee_payment_id === null ? null : ['id' => (int) $row->fee_payment_id, 'reference' => $row->fee_reference, 'status' => $row->fee_status],
@@ -1506,7 +1508,7 @@ SQL;
             ->leftJoin('payments as p', 'p.id', '=', 't.payment_id')->leftJoin('payment_methods as m', 'm.id', '=', 'p.payment_method_id')
             ->leftJoin('payments as fp', 'fp.id', '=', 't.fee_payment_id')->leftJoin('payment_methods as fm', 'fm.id', '=', 'fp.payment_method_id')
             ->leftJoin('users as u', 'u.id', '=', 't.recorded_by')
-            ->select(['t.id', 't.cash_category_id', 't.payment_id', 't.fee_payment_id', 't.purchase_request_id', 't.recorded_by', 't.amount', 't.transacted_at',
+            ->select(['t.id', 't.cash_category_id', 't.payment_id', 't.fee_payment_id', 't.purchase_request_id', 't.recorded_by', 't.amount', 't.description', 't.transacted_at',
                 'c.name as category_name', 'c.type as direction', 'c.is_active as category_active', 'p.payment_reference', 'p.status as payment_status', 'fp.payment_reference as fee_reference', 'fp.status as fee_status', 'u.name as recorder_name'])
             ->selectRaw("$kind AS link_kind, COALESCE(($consistent),0) AS link_consistent");
 
