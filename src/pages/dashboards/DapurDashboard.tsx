@@ -12,6 +12,7 @@ import {
   markKitchenOrderReady,
   type KitchenOrderTicket,
 } from '@/lib/dashboardApi'
+import { extractApiErrorMessage } from '@/lib/kasirApi'
 import { formatShortTime } from '@/lib/format'
 
 const alertIcon = <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
@@ -79,8 +80,10 @@ export default function DapurDashboard() {
     try {
       await acceptKitchenOrder(orderId)
       triggerRefresh()
-    } catch {
-      setErrorMessage('Gagal menerima pesanan. Muat ulang antrean lalu coba lagi.')
+    } catch (err) {
+      setErrorMessage(
+        extractApiErrorMessage(err, 'Gagal menerima pesanan. Muat ulang antrean lalu coba lagi.'),
+      )
     } finally {
       setBusyOrderId(null)
     }
@@ -92,14 +95,23 @@ export default function DapurDashboard() {
     try {
       await markKitchenOrderReady(orderId)
       triggerRefresh()
-    } catch {
-      setErrorMessage('Gagal menandai pesanan siap. Muat ulang antrean lalu coba lagi.')
+    } catch (err) {
+      setErrorMessage(
+        extractApiErrorMessage(
+          err,
+          'Gagal menandai pesanan siap. Muat ulang antrean lalu coba lagi.',
+        ),
+      )
     } finally {
       setBusyOrderId(null)
     }
   }
 
-  const renderTicketCard = (ticket: KitchenOrderTicket, actionLabel: string, onAction: () => void) => {
+  const renderTicketCard = (
+    ticket: KitchenOrderTicket,
+    actionLabel: string,
+    onAction: () => void,
+  ) => {
     const isBusy = busyOrderId === ticket.id
     return (
       <article
