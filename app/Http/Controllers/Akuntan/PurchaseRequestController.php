@@ -183,6 +183,7 @@ class PurchaseRequestController extends Controller
                 'id' => $purchaseRequest->id,
                 'request_number' => $purchaseRequest->request_number,
                 'status' => $purchaseRequest->status,
+                'revision_requested' => $purchaseRequest->revision_requested_at !== null,
                 'note' => $purchaseRequest->note,
                 'requester' => $purchaseRequest->user === null ? null : [
                     'id' => $purchaseRequest->user->id,
@@ -233,25 +234,34 @@ class PurchaseRequestController extends Controller
     )]
     public function approve(Request $request, PurchaseRequest $purchaseRequest): JsonResponse
     {
-        if ($purchaseRequest->status !== 'pending') {
+        $validated = $request->validate([
+            'note' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $updated = DB::transaction(function () use ($purchaseRequest, $request, $validated): bool {
+            $current = $purchaseRequest->lockedFresh();
+
+            if ($current->status !== 'pending') {
+                return false;
+            }
+
+            $current->update([
+                'status' => 'approved',
+                'approved_by' => $request->user()->id,
+                'approved_at' => now(),
+                'note' => $validated['note'] ?? $current->note,
+            ]);
+
+            return true;
+        });
+
+        if (! $updated) {
             return response()->json([
                 'message' => 'Hanya purchase request berstatus pending yang dapat disetujui.',
             ], 422);
         }
 
-        $validated = $request->validate([
-            'note' => ['nullable', 'string', 'max:2000'],
-        ]);
-
-        DB::transaction(function () use ($purchaseRequest, $request, $validated) {
-            $purchaseRequest->update([
-                'status' => 'approved',
-                'approved_by' => $request->user()->id,
-                'approved_at' => now(),
-                'note' => $validated['note'] ?? $purchaseRequest->note,
-            ]);
-        });
-
+        $purchaseRequest->refresh();
         $purchaseRequest->load('approver:id,name');
 
         return response()->json([
@@ -298,25 +308,34 @@ class PurchaseRequestController extends Controller
     )]
     public function reject(Request $request, PurchaseRequest $purchaseRequest): JsonResponse
     {
-        if ($purchaseRequest->status !== 'pending') {
-            return response()->json([
-                'message' => 'Hanya purchase request berstatus pending yang dapat ditolak.',
-            ], 422);
-        }
-
         $validated = $request->validate([
             'note' => ['required', 'string', 'max:2000'],
         ]);
 
-        DB::transaction(function () use ($purchaseRequest, $request, $validated) {
-            $purchaseRequest->update([
+        $updated = DB::transaction(function () use ($purchaseRequest, $request, $validated): bool {
+            $current = $purchaseRequest->lockedFresh();
+
+            if ($current->status !== 'pending') {
+                return false;
+            }
+
+            $current->update([
                 'status' => 'rejected',
                 'approved_by' => $request->user()->id,
                 'approved_at' => now(),
                 'note' => $validated['note'],
             ]);
+
+            return true;
         });
 
+        if (! $updated) {
+            return response()->json([
+                'message' => 'Hanya purchase request berstatus pending yang dapat ditolak.',
+            ], 422);
+        }
+
+        $purchaseRequest->refresh();
         $purchaseRequest->load('approver:id,name');
 
         return response()->json([

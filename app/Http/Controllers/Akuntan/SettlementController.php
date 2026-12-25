@@ -128,6 +128,7 @@ class SettlementController extends Controller
                             'role' => $pr->user->role?->name,
                         ],
                         'status' => $pr->status,
+                        'revision_requested' => $pr->revision_requested_at !== null,
                         'estimated_total' => $estimated,
                         'actual_total' => $actual,
                         'difference' => $difference,
@@ -212,6 +213,7 @@ class SettlementController extends Controller
                 'id' => $purchaseRequest->id,
                 'request_number' => $purchaseRequest->request_number,
                 'status' => $purchaseRequest->status,
+                'revision_requested' => $purchaseRequest->revision_requested_at !== null,
                 'note' => $purchaseRequest->note,
                 'requester' => $purchaseRequest->user === null ? null : [
                     'id' => $purchaseRequest->user->id,
@@ -266,57 +268,61 @@ class SettlementController extends Controller
     )]
     public function complete(Request $request, PurchaseRequest $purchaseRequest): JsonResponse
     {
-        if ($purchaseRequest->status !== 'pending_settlement') {
-            return response()->json([
-                'message' => 'Hanya settlement berstatus menunggu yang dapat diselesaikan.',
-            ], 422);
-        }
-
         $validated = $request->validate([
             'note' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $purchaseRequest->load('items');
-        $actualTotal = (int) $purchaseRequest->items->sum('actual_subtotal');
+        return DB::transaction(function () use ($purchaseRequest, $request, $validated): JsonResponse {
+            $current = $purchaseRequest->lockedFresh();
 
-        $category = CashCategory::firstOrCreate(
-            ['name' => 'Pembelian Bahan Baku'],
-            ['type' => 'out', 'is_active' => true],
-        );
+            if ($current->status !== 'pending_settlement') {
+                return response()->json([
+                    'message' => 'Hanya settlement berstatus menunggu yang dapat diselesaikan.',
+                ], 422);
+            }
 
-        DB::transaction(function () use ($purchaseRequest, $request, $validated, $actualTotal, $category) {
-            $purchaseRequest->update([
+            // Urut per bahan supaya urutan penguncian selalu sama (menghindari deadlock).
+            $items = $current->items()->orderBy('ingredient_id')->get();
+            $actualTotal = (int) $items->sum('actual_subtotal');
+
+            $category = CashCategory::firstOrCreate(
+                ['name' => 'Pembelian Bahan Baku'],
+                ['type' => 'out', 'is_active' => true],
+            );
+
+            $current->update([
                 'status' => 'completed',
-                'note' => $validated['note'] ?? $purchaseRequest->note,
+                'note' => $validated['note'] ?? $current->note,
+                'revision_requested_at' => null,
             ]);
 
-            foreach ($purchaseRequest->items as $item) {
-                if ($item->actual_quantity !== null && (float) $item->actual_quantity > 0) {
+            foreach ($items as $item) {
+                if ((float) $item->actual_quantity > 0) {
                     Ingredient::query()
                         ->whereKey($item->ingredient_id)
-                        ->increment('stock', (float) $item->actual_quantity);
+                        ->increment('stock', (float) $item->actual_quantity, ['unit_cost' => $item->actual_price]);
                 }
             }
 
             CashTransaction::create([
                 'cash_category_id' => $category->id,
-                'purchase_request_id' => $purchaseRequest->id,
+                'purchase_request_id' => $current->id,
                 'recorded_by' => $request->user()->id,
                 'amount' => $actualTotal,
-                'description' => "Settlement PR {$purchaseRequest->request_number}",
+                'description' => "Settlement PR {$current->request_number}",
                 'transacted_at' => now(),
             ]);
-        });
 
-        return response()->json([
-            'message' => 'Settlement berhasil disahkan.',
-            'data' => [
-                'id' => $purchaseRequest->id,
-                'request_number' => $purchaseRequest->request_number,
-                'status' => $purchaseRequest->status,
-                'actual_total' => $actualTotal,
-            ],
-        ]);
+            return response()->json([
+                'message' => 'Settlement berhasil disahkan.',
+                'data' => [
+                    'id' => $current->id,
+                    'request_number' => $current->request_number,
+                    'status' => $current->status,
+                    'actual_total' => $actualTotal,
+                ],
+            ]);
+        });
     }
 
     #[OA\Post(
@@ -348,84 +354,90 @@ class SettlementController extends Controller
     )]
     public function requestRevision(Request $request, PurchaseRequest $purchaseRequest): JsonResponse
     {
-        if ($purchaseRequest->status !== 'pending_settlement') {
-            return response()->json([
-                'message' => 'Hanya settlement berstatus menunggu yang dapat diminta revisi.',
-            ], 422);
-        }
-
         $validated = $request->validate([
             'note' => ['required', 'string', 'max:2000'],
         ]);
 
-        $purchaseRequest->update([
-            'note' => $validated['note'],
-        ]);
+        return DB::transaction(function () use ($purchaseRequest, $validated): JsonResponse {
+            $current = $purchaseRequest->lockedFresh();
 
-        return response()->json([
-            'message' => 'Permintaan revisi nota berhasil dikirim.',
-            'data' => [
-                'id' => $purchaseRequest->id,
-                'request_number' => $purchaseRequest->request_number,
-                'status' => $purchaseRequest->status,
-                'note' => $purchaseRequest->note,
-            ],
-        ]);
+            if ($current->status !== 'pending_settlement') {
+                return response()->json([
+                    'message' => 'Hanya settlement berstatus menunggu yang dapat diminta revisi.',
+                ], 422);
+            }
+
+            $current->update([
+                'note' => $validated['note'],
+                'revision_requested_at' => now(),
+            ]);
+
+            return response()->json([
+                'message' => 'Permintaan revisi nota berhasil dikirim.',
+                'data' => [
+                    'id' => $current->id,
+                    'request_number' => $current->request_number,
+                    'status' => $current->status,
+                    'note' => $current->note,
+                ],
+            ]);
+        });
     }
 
     public function submitSettlement(Request $request, PurchaseRequest $purchaseRequest): JsonResponse
     {
-        if (! in_array($purchaseRequest->status, ['approved', 'funds_released', 'pending_settlement'], true)) {
-            return response()->json([
-                'message' => 'Hanya purchase request yang sudah disetujui yang dapat diajukan settlement.',
-            ], 422);
-        }
-
         $validated = $request->validate([
             'note' => ['nullable', 'string', 'max:2000'],
             'items' => ['required', 'array', 'min:1'],
-            'items.*.id' => ['required', 'integer'],
+            'items.*.id' => ['required', 'integer', 'distinct'],
             'items.*.actual_quantity' => ['required', 'numeric', 'min:0'],
             'items.*.actual_price' => ['required', 'integer', 'min:0'],
         ]);
 
-        $purchaseRequest->load('items');
-        $validIds = $purchaseRequest->items->pluck('id')->all();
+        return DB::transaction(function () use ($purchaseRequest, $validated): JsonResponse {
+            $current = $purchaseRequest->lockedFresh();
+            $revising = $current->status === 'pending_settlement' && $current->revision_requested_at !== null;
 
-        foreach ($validated['items'] as $item) {
-            if (! in_array((int) $item['id'], $validIds, true)) {
+            if (! $revising && ! in_array($current->status, ['approved', 'funds_released'], true)) {
                 return response()->json([
-                    'message' => 'Item tidak valid untuk purchase request ini.',
+                    'message' => $current->status === 'pending_settlement'
+                        ? 'Realisasi sedang diperiksa Akuntan dan hanya bisa diubah jika diminta revisi.'
+                        : 'Hanya purchase request yang sudah disetujui yang dapat diajukan settlement.',
                 ], 422);
             }
-        }
 
-        DB::transaction(function () use ($purchaseRequest, $validated): void {
+            $expected = $current->items()->pluck('id')->sort()->values()->all();
+            $given = collect($validated['items'])->map(fn (array $item): int => (int) $item['id'])->sort()->values()->all();
+
+            if ($given !== $expected) {
+                return response()->json([
+                    'message' => 'Isi realisasi untuk semua item purchase request ini.',
+                ], 422);
+            }
+
             foreach ($validated['items'] as $item) {
                 PurchaseRequestItem::query()
                     ->whereKey($item['id'])
-                    ->where('purchase_request_id', $purchaseRequest->id)
                     ->update([
                         'actual_quantity' => $item['actual_quantity'],
                         'actual_price' => (int) $item['actual_price'],
                     ]);
             }
 
-            $purchaseRequest->update([
+            $current->update([
                 'status' => 'pending_settlement',
-                'note' => array_key_exists('note', $validated) && $validated['note'] !== null
-                    ? $validated['note']
-                    : $purchaseRequest->note,
+                'note' => $validated['note'] ?? $current->note,
+                'revision_requested_at' => null,
+            ]);
+
+            return response()->json([
+                'message' => 'Realisasi settlement berhasil dikirim ke akuntan.',
+                'data' => [
+                    'id' => $current->id,
+                    'request_number' => $current->request_number,
+                    'status' => $current->status,
+                ],
             ]);
         });
-
-        return response()->json([
-            'message' => 'Realisasi settlement berhasil dikirim ke akuntan.',
-            'data' => [
-                'id' => $purchaseRequest->id,
-                'request_number' => $purchaseRequest->request_number,
-                'status' => 'pending_settlement',
-            ],
-        ]);
     }
 }
