@@ -85,7 +85,11 @@ const CORE_PERMISSIONS = new Set([
 
 const registerSchema = z
   .object({
-    name: z.string().trim().min(2, 'Nama minimal 2 karakter').max(255, 'Nama maksimal 255 karakter'),
+    name: z
+      .string()
+      .trim()
+      .min(2, 'Nama minimal 2 karakter')
+      .max(255, 'Nama maksimal 255 karakter'),
     email: z.string().trim().email('Format email tidak valid'),
     password: z.string().min(8, 'Kata sandi minimal 8 karakter'),
     password_confirmation: z.string().min(8, 'Konfirmasi kata sandi minimal 8 karakter'),
@@ -99,7 +103,9 @@ const registerSchema = z
 type RegisterFormValues = z.infer<typeof registerSchema>
 
 const alertIcon = <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
-const checkIcon = <CheckCircle2 className="size-4 shrink-0 text-status-success" aria-hidden="true" />
+const checkIcon = (
+  <CheckCircle2 className="size-4 shrink-0 text-status-success" aria-hidden="true" />
+)
 const plusIcon = <Plus className="size-3.5" aria-hidden="true" />
 const trashIcon = <Trash2 className="size-3.5" aria-hidden="true" />
 
@@ -142,7 +148,7 @@ export default function UsersPage() {
   const [deletingPermId, setDeletingPermId] = useState<number | null>(null)
 
   const [confirmDelete, setConfirmDelete] = useState<{
-    kind: 'permission'
+    kind: 'permission' | 'role' | 'user'
     id: number
     name: string
   } | null>(null)
@@ -683,7 +689,11 @@ export default function UsersPage() {
                             variant="outline"
                             size="sm"
                             disabled={isBusy || isSelf}
-                            onClick={() => void handleToggleUserActive(u)}
+                            onClick={() =>
+                              u.is_active
+                                ? setConfirmDelete({ kind: 'user', id: u.id, name: u.name })
+                                : void handleToggleUserActive(u)
+                            }
                             className="h-7 cursor-pointer rounded px-2 text-[11px]"
                           >
                             {u.is_active ? 'Nonaktifkan' : 'Aktifkan'}
@@ -700,12 +710,7 @@ export default function UsersPage() {
       ) : null}
 
       {activeTab === 'roles' ? (
-        <div
-          role="tabpanel"
-          id="tabpanel-roles"
-          aria-labelledby="tab-roles"
-          className="space-y-4"
-        >
+        <div role="tabpanel" id="tabpanel-roles" aria-labelledby="tab-roles" className="space-y-4">
           {roleNotice ? (
             <div className="flex items-center justify-between gap-3 rounded-lg border border-status-success/30 bg-status-success-bg px-4 py-3 text-xs font-medium text-foreground">
               <div className="flex items-center gap-2">
@@ -802,7 +807,9 @@ export default function UsersPage() {
                           <button
                             type="button"
                             disabled={deletingRoleId === role.id}
-                            onClick={() => void handleDeleteRole(role)}
+                            onClick={() =>
+                              setConfirmDelete({ kind: 'role', id: role.id, name: role.name })
+                            }
                             aria-label={`Hapus role ${role.name}`}
                             className="inline-flex size-7 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-status-error-bg hover:text-destructive disabled:opacity-50"
                           >
@@ -1023,7 +1030,13 @@ export default function UsersPage() {
           onClose={() => setEditingUser(null)}
           fields={[
             { key: 'name', label: 'Nama', value: editingUser.name, required: true },
-            { key: 'email', label: 'Email', value: editingUser.email, type: 'email', required: true },
+            {
+              key: 'email',
+              label: 'Email',
+              value: editingUser.email,
+              type: 'email',
+              required: true,
+            },
           ]}
           onSave={async (values) => {
             const updated = await updateUser(editingUser.id, {
@@ -1073,10 +1086,21 @@ export default function UsersPage() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Konfirmasi penghapusan</AlertDialogTitle>
+            <AlertDialogTitle>
+              {confirmDelete?.kind === 'user' ? 'Nonaktifkan akun?' : 'Konfirmasi penghapusan'}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              Yakin ingin menghapus <strong>{confirmDelete?.name}</strong>? Tindakan ini tidak dapat
-              dibatalkan.
+              {confirmDelete?.kind === 'user' ? (
+                <>
+                  <strong>{confirmDelete.name}</strong> tidak bisa login sampai akunnya diaktifkan
+                  kembali.
+                </>
+              ) : (
+                <>
+                  Yakin ingin menghapus <strong>{confirmDelete?.name}</strong>? Tindakan ini tidak
+                  dapat dibatalkan.
+                </>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1088,11 +1112,17 @@ export default function UsersPage() {
                 if (confirmDelete.kind === 'permission') {
                   const target = permissions.find((p) => p.id === confirmDelete.id)
                   if (target) void handleDeletePermission(target)
+                } else if (confirmDelete.kind === 'role') {
+                  const target = roles.find((r) => r.id === confirmDelete.id)
+                  if (target) void handleDeleteRole(target)
+                } else {
+                  const target = users.find((u) => u.id === confirmDelete.id)
+                  if (target) void handleToggleUserActive(target)
                 }
                 setConfirmDelete(null)
               }}
             >
-              Hapus
+              {confirmDelete?.kind === 'user' ? 'Nonaktifkan' : 'Hapus'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -83,7 +83,9 @@ const UNAVAILABLE_REASON_LABEL: Record<string, string> = {
 }
 
 const alertIcon = <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
-const checkIcon = <CheckCircle2 className="size-4 shrink-0 text-status-success" aria-hidden="true" />
+const checkIcon = (
+  <CheckCircle2 className="size-4 shrink-0 text-status-success" aria-hidden="true" />
+)
 const searchIcon = <Search className="size-4 text-muted-foreground" aria-hidden="true" />
 
 export default function CatalogPage() {
@@ -116,7 +118,9 @@ export default function CatalogPage() {
 
   // Recipe modal
   const [recipeProduct, setRecipeProduct] = useState<ProductDetail | null>(null)
-  const [recipeRows, setRecipeRows] = useState<{ ingredient_id: number; quantity_required: string }[]>([])
+  const [recipeRows, setRecipeRows] = useState<
+    { ingredient_id: number; quantity_required: string }[]
+  >([])
   const [recipeLoading, setRecipeLoading] = useState(false)
   const [recipeSaving, setRecipeSaving] = useState(false)
 
@@ -127,9 +131,7 @@ export default function CatalogPage() {
   const [catBusy, setCatBusy] = useState(false)
 
   const [confirmDelete, setConfirmDelete] = useState<
-    | { kind: 'product'; item: CatalogProduct }
-    | { kind: 'category'; item: CatalogCategory }
-    | null
+    { kind: 'product'; item: CatalogProduct } | { kind: 'category'; item: CatalogCategory } | null
   >(null)
 
   const triggerRefresh = useCallback(() => {
@@ -197,6 +199,7 @@ export default function CatalogPage() {
   }, [refreshTick])
 
   const openCreateProduct = () => {
+    setErrorMessage(null)
     setEditingProduct(null)
     setProdName('')
     setProdCategoryId(categories[0]?.id ?? '')
@@ -206,6 +209,7 @@ export default function CatalogPage() {
   }
 
   const openEditProduct = (product: CatalogProduct) => {
+    setErrorMessage(null)
     setEditingProduct(product)
     setProdName(product.name)
     setProdCategoryId(product.category.id ?? categories[0]?.id ?? '')
@@ -292,12 +296,10 @@ export default function CatalogPage() {
     setErrorMessage(null)
     setNotice(null)
     try {
-      const payload = recipeRows
-        .filter((r) => r.ingredient_id > 0 && Number.parseFloat(r.quantity_required) > 0)
-        .map((r) => ({
-          ingredient_id: r.ingredient_id,
-          quantity_required: Number.parseFloat(r.quantity_required),
-        }))
+      const payload = recipeRows.map((r) => ({
+        ingredient_id: r.ingredient_id,
+        quantity_required: Number.parseFloat(r.quantity_required),
+      }))
       const res = await syncProductRecipes(recipeProduct.id, payload)
       setNotice(res.message)
       toast.success(res.message)
@@ -818,6 +820,11 @@ export default function CatalogPage() {
                 />
               </div>
             </div>
+            {errorMessage ? (
+              <p role="alert" className="text-xs text-destructive">
+                {errorMessage}
+              </p>
+            ) : null}
             <DialogFooter>
               <Button
                 type="button"
@@ -876,6 +883,7 @@ export default function CatalogPage() {
                       ))}
                     </select>
                     <Input
+                      required
                       type="number"
                       step="0.01"
                       min="0.01"
@@ -916,6 +924,11 @@ export default function CatalogPage() {
               </div>
             )}
 
+            {errorMessage ? (
+              <p role="alert" className="text-xs text-destructive">
+                {errorMessage}
+              </p>
+            ) : null}
             <DialogFooter>
               <Button
                 type="button"
