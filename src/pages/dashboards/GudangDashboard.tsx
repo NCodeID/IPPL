@@ -80,14 +80,18 @@ export default function GudangDashboard() {
   // Create PR modal
   const [createPrOpen, setCreatePrOpen] = useState(false)
   const [prNote, setPrNote] = useState('')
-  const [prRows, setPrRows] = useState<{ ingredient_id: number; estimated_quantity: string; estimated_price: string }[]>([])
+  const [prRows, setPrRows] = useState<
+    { ingredient_id: number; estimated_quantity: string; estimated_price: string }[]
+  >([])
   const [prSaving, setPrSaving] = useState(false)
 
   // Submit settlement modal
   const [submitSettleOpen, setSubmitSettleOpen] = useState(false)
   const [settleNote, setSettleNote] = useState('')
   const [settleTarget, setSettleTarget] = useState<SettleTarget | null>(null)
-  const [settleRows, setSettleRows] = useState<{ id: number; name: string; actual_quantity: string; actual_price: string }[]>([])
+  const [settleRows, setSettleRows] = useState<
+    { id: number; name: string; actual_quantity: string; actual_price: string }[]
+  >([])
   const [settleSaving, setSettleSaving] = useState(false)
 
   const triggerRefresh = useCallback(() => {
@@ -191,7 +195,8 @@ export default function GudangDashboard() {
     setCreatePrOpen(true)
     setErrorMessage(null)
     try {
-      const ingRes = ingredients.length > 0 ? { data: ingredients } : await fetchIngredients({ per_page: 100 })
+      const ingRes =
+        ingredients.length > 0 ? { data: ingredients } : await fetchIngredients({ per_page: 100 })
       setIngredients(ingRes.data)
       const first = ingRes.data.find((ing) => ing.is_active)
       if (prRows.length === 0 && first) {
@@ -217,8 +222,8 @@ export default function GudangDashboard() {
     try {
       const items = prRows.map((r) => ({
         ingredient_id: r.ingredient_id,
-        estimated_quantity: Number.parseFloat(r.estimated_quantity) || 1,
-        estimated_price: Number.parseInt(r.estimated_price, 10) || 0,
+        estimated_quantity: Number(r.estimated_quantity),
+        estimated_price: Number(r.estimated_price),
       }))
       const res = await createPurchaseRequest({
         ...(prNote.trim() ? { note: prNote.trim() } : {}),
@@ -230,15 +235,17 @@ export default function GudangDashboard() {
       setPrNote('')
       setPrRows([])
       triggerRefresh()
-    } catch {
-      setErrorMessage('Gagal membuat purchase request.')
-      toast.error('Gagal membuat purchase request.')
+    } catch (err) {
+      const msg = extractApiErrorMessage(err, 'Gagal membuat purchase request.')
+      setErrorMessage(msg)
+      toast.error(msg)
     } finally {
       setPrSaving(false)
     }
   }
 
   const openSubmitSettlement = (detail: SettleTarget) => {
+    setErrorMessage(null)
     setSettleTarget(detail)
     // Saat revisi, note berisi catatan Akuntan, jadi jangan dikirim balik sebagai catatan nota.
     setSettleNote(detail.revision_requested ? '' : (detail.note ?? ''))
@@ -264,8 +271,8 @@ export default function GudangDashboard() {
         ...(settleNote.trim() ? { note: settleNote.trim() } : {}),
         items: settleRows.map((r) => ({
           id: r.id,
-          actual_quantity: Number.parseFloat(r.actual_quantity) || 0,
-          actual_price: Number.parseInt(r.actual_price, 10) || 0,
+          actual_quantity: Number(r.actual_quantity),
+          actual_price: Number(r.actual_price),
         })),
       })
       setNotice(res.message)
@@ -530,7 +537,9 @@ export default function GudangDashboard() {
                     onClick={() => openSubmitSettlement(prDetail)}
                     className="h-9 w-full cursor-pointer rounded-md bg-primary text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
                   >
-                    {prDetail.revision_requested ? 'Perbaiki Realisasi' : 'Input Realisasi / Settlement'}
+                    {prDetail.revision_requested
+                      ? 'Perbaiki Realisasi'
+                      : 'Input Realisasi / Settlement'}
                   </Button>
                 ) : null}
               </div>
@@ -552,9 +561,7 @@ export default function GudangDashboard() {
         >
           <section className="flex min-h-[320px] flex-col overflow-hidden rounded-lg border border-border bg-card lg:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3.5">
-              <h2 className="text-sm font-semibold text-foreground">
-                Daftar Settlement Pembelian
-              </h2>
+              <h2 className="text-sm font-semibold text-foreground">Daftar Settlement Pembelian</h2>
               <div className="inline-flex rounded-md border border-border bg-background p-0.5 text-xs">
                 {(
                   [
@@ -741,7 +748,11 @@ export default function GudangDashboard() {
 
       {activeTab === 'ingredients' ? (
         <div role="tabpanel" id="tabpanel-ingredients" aria-labelledby="tab-ingredients">
-          <IngredientManager ingredients={ingredients} loading={loading} onChanged={triggerRefresh} />
+          <IngredientManager
+            ingredients={ingredients}
+            loading={loading}
+            onChanged={triggerRefresh}
+          />
         </div>
       ) : null}
 
@@ -785,6 +796,7 @@ export default function GudangDashboard() {
                     ))}
                   </select>
                   <Input
+                    required
                     type="number"
                     step="0.01"
                     min="0.01"
@@ -800,6 +812,7 @@ export default function GudangDashboard() {
                     className="h-8 w-20 bg-card text-xs"
                   />
                   <Input
+                    required
                     type="number"
                     min={0}
                     value={row.estimated_price}
@@ -852,6 +865,11 @@ export default function GudangDashboard() {
                 className="h-9 bg-card text-sm"
               />
             </div>
+            {errorMessage ? (
+              <p role="alert" className="text-xs text-destructive">
+                {errorMessage}
+              </p>
+            ) : null}
             <DialogFooter>
               <Button
                 type="button"
@@ -946,6 +964,11 @@ export default function GudangDashboard() {
                 className="h-9 bg-card text-sm"
               />
             </div>
+            {errorMessage ? (
+              <p role="alert" className="text-xs text-destructive">
+                {errorMessage}
+              </p>
+            ) : null}
             <DialogFooter>
               <Button
                 type="button"
