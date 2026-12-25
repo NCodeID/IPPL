@@ -144,7 +144,13 @@ export function SettlementReviewModal({
               {detail ? (
                 <StatusBadge
                   variant={detail.status === 'completed' ? 'success' : 'warning'}
-                  label={detail.status === 'completed' ? 'Selesai' : 'Menunggu Verifikasi'}
+                  label={
+                    detail.status === 'completed'
+                      ? 'Selesai'
+                      : detail.revision_requested
+                        ? 'Menunggu Revisi Gudang'
+                        : 'Menunggu Verifikasi'
+                  }
                 />
               ) : null}
             </div>

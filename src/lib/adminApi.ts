@@ -88,6 +88,7 @@ export interface PurchaseRequestDetail {
   id: number
   request_number: string
   status: PrStatus
+  revision_requested: boolean
   note: string | null
   requester: { id: number; name: string; role: string | null } | null
   approver: { id: number; name: string; role: string | null } | null
@@ -180,6 +181,7 @@ export interface SettlementListItem {
   request_number: string
   requester: { id: number; name: string; role: string | null } | null
   status: 'pending_settlement' | 'completed'
+  revision_requested: boolean
   estimated_total: number
   actual_total: number
   difference: number
@@ -198,6 +200,7 @@ export interface SettlementDetail {
   id: number
   request_number: string
   status: 'pending_settlement' | 'completed'
+  revision_requested: boolean
   note: string | null
   requester: { id: number; name: string; role: string | null } | null
   approver: { id: number; name: string; role: string | null } | null

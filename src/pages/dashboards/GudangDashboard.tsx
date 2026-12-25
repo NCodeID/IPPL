@@ -38,6 +38,7 @@ import {
   type PurchaseRequestRow,
 } from '@/lib/dashboardApi'
 import { formatNumber, formatRupiah, formatShortDateTime } from '@/lib/format'
+import { extractApiErrorMessage } from '@/lib/kasirApi'
 import { getPrStatusMeta } from '@/lib/prStatus'
 
 const GUDANG_TABS: readonly WorkspaceTabItem[] = [
@@ -48,6 +49,10 @@ const GUDANG_TABS: readonly WorkspaceTabItem[] = [
 
 type PrStatusFilter = 'all' | 'pending' | 'approved' | 'rejected'
 type SettlementStatusFilter = 'all' | 'pending_settlement' | 'completed'
+type SettleTarget = Pick<
+  PurchaseRequestDetail,
+  'id' | 'request_number' | 'revision_requested' | 'note' | 'items'
+>
 
 const alertIcon = <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
 
@@ -82,6 +87,7 @@ export default function GudangDashboard() {
   // Submit settlement modal
   const [submitSettleOpen, setSubmitSettleOpen] = useState(false)
   const [settleNote, setSettleNote] = useState('')
+  const [settleTarget, setSettleTarget] = useState<SettleTarget | null>(null)
   const [settleRows, setSettleRows] = useState<{ id: number; name: string; actual_quantity: string; actual_price: string }[]>([])
   const [settleSaving, setSettleSaving] = useState(false)
 
@@ -231,8 +237,10 @@ export default function GudangDashboard() {
     }
   }
 
-  const openSubmitSettlement = (detail: PurchaseRequestDetail) => {
-    setSettleNote(detail.note ?? '')
+  const openSubmitSettlement = (detail: SettleTarget) => {
+    setSettleTarget(detail)
+    // Saat revisi, note berisi catatan Akuntan, jadi jangan dikirim balik sebagai catatan nota.
+    setSettleNote(detail.revision_requested ? '' : (detail.note ?? ''))
     setSettleRows(
       detail.items.map((item) => ({
         id: item.id,
@@ -246,12 +254,12 @@ export default function GudangDashboard() {
 
   const handleSubmitSettlement = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (!prDetail || settleSaving) return
+    if (!settleTarget || settleSaving) return
     setSettleSaving(true)
     setErrorMessage(null)
     setNotice(null)
     try {
-      const res = await submitPurchaseRequestSettlement(prDetail.id, {
+      const res = await submitPurchaseRequestSettlement(settleTarget.id, {
         ...(settleNote.trim() ? { note: settleNote.trim() } : {}),
         items: settleRows.map((r) => ({
           id: r.id,
@@ -263,9 +271,10 @@ export default function GudangDashboard() {
       toast.success(res.message)
       setSubmitSettleOpen(false)
       triggerRefresh()
-    } catch {
-      setErrorMessage('Gagal mengirim realisasi settlement.')
-      toast.error('Gagal mengirim realisasi settlement.')
+    } catch (err) {
+      const msg = extractApiErrorMessage(err, 'Gagal mengirim realisasi settlement.')
+      setErrorMessage(msg)
+      toast.error(msg)
     } finally {
       setSettleSaving(false)
     }
@@ -529,14 +538,14 @@ export default function GudangDashboard() {
                   </table>
                 </div>
 
-                {prDetail.status === 'approved' ? (
+                {prDetail.status === 'approved' || prDetail.revision_requested ? (
                   <Button
                     type="button"
                     size="sm"
                     onClick={() => openSubmitSettlement(prDetail)}
                     className="h-9 w-full cursor-pointer rounded-md bg-primary text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
                   >
-                    Input Realisasi / Settlement
+                    {prDetail.revision_requested ? 'Perbaiki Realisasi' : 'Input Realisasi / Settlement'}
                   </Button>
                 ) : null}
               </div>
@@ -616,7 +625,13 @@ export default function GudangDashboard() {
                           </span>
                           <StatusBadge
                             variant={item.status === 'completed' ? 'success' : 'warning'}
-                            label={item.status === 'completed' ? 'Selesai' : 'Menunggu'}
+                            label={
+                              item.status === 'completed'
+                                ? 'Selesai'
+                                : item.revision_requested
+                                  ? 'Perlu revisi'
+                                  : 'Menunggu'
+                            }
                           />
                         </div>
                         <p className="text-xs text-muted-foreground">
@@ -712,6 +727,23 @@ export default function GudangDashboard() {
                     </tbody>
                   </table>
                 </div>
+
+                {settlementDetail.revision_requested ? (
+                  <>
+                    <p className="rounded-md bg-status-warning-bg px-3 py-2 text-xs text-foreground">
+                      <span className="font-semibold">Catatan revisi Akuntan: </span>
+                      {settlementDetail.note}
+                    </p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => openSubmitSettlement(settlementDetail)}
+                      className="h-9 w-full cursor-pointer rounded-md bg-primary text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
+                    >
+                      Perbaiki Realisasi
+                    </Button>
+                  </>
+                ) : null}
               </div>
             ) : (
               <p className="p-6 text-sm text-muted-foreground">
@@ -921,16 +953,30 @@ export default function GudangDashboard() {
       </Dialog>
 
       <Dialog
-        open={submitSettleOpen && prDetail !== null}
+        open={submitSettleOpen && settleTarget !== null}
         onOpenChange={(open) => {
           if (!open && !settleSaving) setSubmitSettleOpen(false)
         }}
       >
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Input Realisasi — {prDetail?.request_number}</DialogTitle>
+            <DialogTitle>
+              {settleTarget?.revision_requested ? 'Perbaiki' : 'Input'} Realisasi —{' '}
+              {settleTarget?.request_number}
+            </DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSubmitSettlement} className="space-y-4">
+            {settleTarget?.revision_requested ? (
+              <p className="rounded-md bg-status-warning-bg px-3 py-2 text-xs text-foreground">
+                <span className="font-semibold">Catatan revisi Akuntan: </span>
+                {settleTarget.note}
+              </p>
+            ) : null}
+            <div className="flex gap-2 text-[11px] font-medium text-muted-foreground">
+              <span className="flex-1">Bahan</span>
+              <span className="w-20">Jumlah aktual</span>
+              <span className="w-24">Harga satuan</span>
+            </div>
             <div className="max-h-64 space-y-2 overflow-y-auto">
               {settleRows.map((row, idx) => (
                 <div key={row.id} className="flex items-center gap-2 text-xs">
@@ -939,6 +985,8 @@ export default function GudangDashboard() {
                     type="number"
                     step="0.01"
                     min="0"
+                    required
+                    aria-label={`Jumlah aktual ${row.name}`}
                     value={row.actual_quantity}
                     onChange={(e) =>
                       setSettleRows((prev) =>
@@ -952,6 +1000,8 @@ export default function GudangDashboard() {
                   <Input
                     type="number"
                     min={0}
+                    required
+                    aria-label={`Harga satuan aktual ${row.name}`}
                     value={row.actual_price}
                     onChange={(e) =>
                       setSettleRows((prev) =>
