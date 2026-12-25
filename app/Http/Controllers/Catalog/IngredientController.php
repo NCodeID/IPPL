@@ -57,7 +57,7 @@ class IngredientController extends Controller
             'unit_cost' => ['required', 'integer', 'min:0'],
             'stock' => ['required', 'numeric', 'min:0'],
             'is_active' => ['sometimes', 'boolean'],
-        ]);
+        ], ['name.unique' => 'Nama bahan sudah dipakai.']);
 
         $ingredient = Ingredient::create([
             'unit_id' => $validated['unit_id'],
@@ -80,7 +80,7 @@ class IngredientController extends Controller
             'unit_cost' => ['sometimes', 'required', 'integer', 'min:0'],
             'stock' => ['sometimes', 'required', 'numeric', 'min:0'],
             'is_active' => ['sometimes', 'boolean'],
-        ]);
+        ], ['name.unique' => 'Nama bahan sudah dipakai.']);
 
         if (array_key_exists('name', $validated)) {
             $validated['name'] = trim($validated['name']);

@@ -5,10 +5,29 @@ namespace App\Http\Controllers\Rbac;
 use App\Http\Controllers\Controller;
 use App\Models\Permission;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use OpenApi\Attributes as OA;
 
 class PermissionController extends Controller
 {
+    /** Dipakai middleware route, jadi tidak boleh dihapus atau diganti namanya. */
+    private const CORE_PERMISSIONS = [
+        'manage_users',
+        'manage_roles',
+        'manage_permissions',
+        'manage_categories',
+        'manage_products',
+        'manage_units',
+        'manage_ingredients',
+        'manage_tables',
+        'view_tables',
+        'manage_orders',
+        'manage_purchase_requests',
+        'manage_payments',
+        'manage_payment_methods',
+        'manage_cash_transactions',
+    ];
+
     /*
     |
     | Nama Fitur : Menampilkan Daftar Permission (Index)
@@ -123,7 +142,15 @@ class PermissionController extends Controller
         $validated = $request->validate([
             'name' => 'sometimes|required|string|max:255|unique:permissions,name,'.$permission->id,
             'description' => 'nullable|string|max:255',
+        ], [
+            'name.required' => 'Nama hak akses wajib diisi.',
+            'name.unique' => 'Nama hak akses sudah dipakai.',
         ]);
+
+        if (in_array($permission->name, self::CORE_PERMISSIONS, true)
+            && trim($validated['name'] ?? $permission->name) !== $permission->name) {
+            throw ValidationException::withMessages(['name' => 'Nama hak akses inti sistem tidak boleh diganti.']);
+        }
 
         $permission->update([
             'name' => array_key_exists('name', $validated) ? trim($validated['name']) : $permission->name,
@@ -135,24 +162,7 @@ class PermissionController extends Controller
 
     public function destroy(Permission $permission)
     {
-        $corePermissions = [
-            'manage_users',
-            'manage_roles',
-            'manage_permissions',
-            'manage_categories',
-            'manage_products',
-            'manage_units',
-            'manage_ingredients',
-            'manage_tables',
-            'view_tables',
-            'manage_orders',
-            'manage_purchase_requests',
-            'manage_payments',
-            'manage_payment_methods',
-            'manage_cash_transactions',
-        ];
-
-        if (in_array($permission->name, $corePermissions, true)) {
+        if (in_array($permission->name, self::CORE_PERMISSIONS, true)) {
             return response()->json([
                 'message' => 'Permission inti sistem tidak dapat dihapus.',
             ], 422);

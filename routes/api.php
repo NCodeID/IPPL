@@ -11,6 +11,7 @@ use App\Http\Controllers\Auth\RegisterController;
 use App\Http\Controllers\Catalog\CategoryController;
 use App\Http\Controllers\Catalog\IngredientController;
 use App\Http\Controllers\Catalog\ProductController;
+use App\Http\Controllers\Catalog\UnitController;
 use App\Http\Controllers\Orders\KitchenOrderController;
 use App\Http\Controllers\Orders\OrderController;
 use App\Http\Controllers\Rbac\PermissionController;
@@ -40,6 +41,14 @@ Route::middleware(['auth:sanctum', 'active', 'permission:manage_permissions'])->
     function () {
         Route::apiResource('permissions', PermissionController::class);
     },
+);
+
+Route::middleware(['auth:sanctum', 'active', 'role:admin', 'permission:manage_units'])->group(
+    function () {
+        Route::post('/units', [UnitController::class, 'store']);
+        Route::match(['put', 'patch'], '/units/{unit}', [UnitController::class, 'update'])->whereNumber('unit');
+        Route::delete('/units/{unit}', [UnitController::class, 'destroy'])->whereNumber('unit');
+    }
 );
 
 Route::middleware(['auth:sanctum', 'active', 'role:admin', 'permission:manage_users'])->group(

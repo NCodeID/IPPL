@@ -78,6 +78,7 @@ class TableController extends Controller
             'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:'.self::MAX_PER_PAGE],
             'search' => ['nullable', 'string', 'max:255'],
+            'include_inactive' => ['nullable', 'boolean'],
             'status' => ['nullable', 'string', Rule::in([
                 Table::STATUS_AVAILABLE,
                 Table::STATUS_PROCESSING,
@@ -85,9 +86,12 @@ class TableController extends Controller
             ])],
         ]);
 
-        return DB::transaction(function () use ($validated): JsonResponse {
+        // Meja nonaktif hanya untuk pengelola meja, supaya bisa diaktifkan lagi.
+        $includeInactive = $request->boolean('include_inactive') && $request->user()->hasPermissionTo('manage_tables');
+
+        return DB::transaction(function () use ($validated, $includeInactive): JsonResponse {
             $baseQuery = Table::query()
-                ->where('is_active', true)
+                ->when(! $includeInactive, fn (Builder $query): Builder => $query->where('is_active', true))
                 ->when(
                     $validated['search'] ?? null,
                     fn (Builder $query, string $search): Builder => $query->where('number', 'like', "%{$search}%"),
@@ -331,6 +335,7 @@ class TableController extends Controller
             'id' => $table->id,
             'number' => $table->number,
             'capacity' => $table->capacity,
+            'is_active' => $table->is_active,
             'status' => $table->resolveStatus($held),
             'display_status' => $order === null && ! $held ? Table::STATUS_AVAILABLE : Table::STATUS_OCCUPIED,
             'customer_name' => $customerName,
@@ -353,7 +358,7 @@ class TableController extends Controller
             'number' => ['required', 'integer', 'min:1', 'unique:tables,number'],
             'capacity' => ['required', 'integer', 'min:1', 'max:50'],
             'is_active' => ['sometimes', 'boolean'],
-        ]);
+        ], ['number.unique' => 'Nomor meja sudah dipakai.']);
 
         $table = Table::create([
             'number' => (int) $validated['number'],
@@ -373,7 +378,7 @@ class TableController extends Controller
             'number' => ['sometimes', 'required', 'integer', 'min:1', 'unique:tables,number,'.$table->id],
             'capacity' => ['sometimes', 'required', 'integer', 'min:1', 'max:50'],
             'is_active' => ['sometimes', 'boolean'],
-        ]);
+        ], ['number.unique' => 'Nomor meja sudah dipakai.']);
 
         if (array_key_exists('is_active', $validated) && ! $validated['is_active'] && $table->activeOrders()->exists()) {
             return response()->json([

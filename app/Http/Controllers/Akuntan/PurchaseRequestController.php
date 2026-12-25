@@ -8,6 +8,7 @@ use App\Models\PurchaseRequestItem;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use OpenApi\Attributes as OA;
 
 class PurchaseRequestController extends Controller
@@ -358,7 +359,7 @@ class PurchaseRequestController extends Controller
         $validated = $request->validate([
             'note' => ['nullable', 'string', 'max:2000'],
             'items' => ['required', 'array', 'min:1'],
-            'items.*.ingredient_id' => ['required', 'integer', 'distinct', 'exists:ingredients,id'],
+            'items.*.ingredient_id' => ['required', 'integer', 'distinct', Rule::exists('ingredients', 'id')->where('is_active', true)],
             'items.*.estimated_quantity' => ['required', 'numeric', 'gt:0'],
             'items.*.estimated_price' => ['required', 'integer', 'min:0'],
         ]);

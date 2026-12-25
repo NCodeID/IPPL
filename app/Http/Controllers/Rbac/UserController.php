@@ -56,6 +56,11 @@ class UserController extends Controller
             'role_id' => ['sometimes', 'nullable', 'integer', 'exists:roles,id'],
             'is_active' => ['sometimes', 'boolean'],
             'password' => ['nullable', 'string', 'min:8', 'confirmed'],
+        ], [
+            'name.required' => 'Nama wajib diisi.',
+            'email.required' => 'Email wajib diisi.',
+            'email.email' => 'Format email tidak valid.',
+            'email.unique' => 'Email sudah dipakai.',
         ]);
 
         if ($user->id === $request->user()->id && array_key_exists('is_active', $validated) && ! $validated['is_active']) {
