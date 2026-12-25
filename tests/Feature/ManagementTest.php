@@ -4,8 +4,10 @@
 | Pengelolaan data: satuan (UC-09), user (UC-03), hak akses (UC-04), meja (UC-08), bahan baku (UC-10).
 */
 
+use App\Models\Category;
 use App\Models\Ingredient;
 use App\Models\Permission;
+use App\Models\Product;
 use App\Models\Role;
 use App\Models\Table;
 use App\Models\Unit;
@@ -147,4 +149,23 @@ test('role buatan sendiri tetap bisa diganti nama dan dihapus', function () {
     $this->deleteJson("/api/roles/{$id}")->assertNoContent();
     mg($this)->postJson('/api/roles', ['name' => 'kasir'])
         ->assertUnprocessable()->assertJsonValidationErrors(['name' => 'Nama role sudah dipakai.']);
+});
+
+test('pesan validasi bawaan tampil dalam bahasa Indonesia', function () {
+    mg($this)->postJson('/api/categories', ['name' => ''])
+        ->assertJsonValidationErrors(['name' => 'Nama wajib diisi.']);
+
+    $this->postJson('/api/categories', ['name' => Category::create(['name' => 'Uji'])->name])
+        ->assertJsonValidationErrors(['name' => 'Nama sudah dipakai.']);
+});
+
+test('semua bahan pada resep bisa dihapus', function () {
+    $unit = Unit::create(['code' => 'ikat', 'name' => 'Ikat']);
+    $ingredient = Ingredient::create(['unit_id' => $unit->id, 'name' => 'Sawi uji', 'unit_cost' => 1, 'stock' => 1, 'is_active' => true]);
+    $product = Product::create(['category_id' => Category::create(['name' => 'Uji'])->id, 'name' => 'Menu uji', 'price' => 1000]);
+    $product->recipes()->create(['ingredient_id' => $ingredient->id, 'quantity_required' => 1]);
+
+    mg($this)->putJson("/api/products/{$product->id}/recipes", ['recipes' => []])->assertOk();
+
+    expect($product->recipes()->count())->toBe(0);
 });
