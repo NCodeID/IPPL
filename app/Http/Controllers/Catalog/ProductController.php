@@ -324,7 +324,7 @@ class ProductController extends Controller
     public function syncRecipes(Request $request, Product $product): JsonResponse
     {
         $validated = $request->validate([
-            'recipes' => ['required', 'array'],
+            'recipes' => ['present', 'array'],
             'recipes.*.ingredient_id' => ['required', 'integer', 'distinct', 'exists:ingredients,id'],
             'recipes.*.quantity_required' => ['required', 'numeric', 'gt:0'],
         ]);
