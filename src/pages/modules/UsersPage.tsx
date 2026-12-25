@@ -6,10 +6,12 @@ import { toast } from 'sonner'
 import AlertTriangle from 'lucide-react/icons/alert-triangle'
 import CheckCircle2 from 'lucide-react/icons/check-circle-2'
 import Info from 'lucide-react/icons/info'
+import Pencil from 'lucide-react/icons/pencil'
 import Plus from 'lucide-react/icons/plus'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
 import Trash2 from 'lucide-react/icons/trash-2'
 import X from 'lucide-react/icons/x'
+import { EditDialog } from '@/components/EditDialog'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/Skeleton'
 import { StatusBadge } from '@/components/StatusBadge'
@@ -48,6 +50,7 @@ import {
   fetchUsers,
   registerUser,
   updateRole,
+  updatePermission,
   updateUser,
   type ManagedUser,
   type RbacPermission,
@@ -143,6 +146,9 @@ export default function UsersPage() {
     id: number
     name: string
   } | null>(null)
+
+  const [editingUser, setEditingUser] = useState<ManagedUser | null>(null)
+  const [editingPerm, setEditingPerm] = useState<RbacPermission | null>(null)
 
   const {
     register,
@@ -663,6 +669,15 @@ export default function UsersPage() {
                           </SelectContent>
                         </Select>
                         <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => setEditingUser(u)}
+                            aria-label={`Ubah data ${u.name}`}
+                            className="inline-flex size-7 cursor-pointer items-center justify-center rounded border border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground"
+                          >
+                            <Pencil className="size-3.5" aria-hidden="true" />
+                          </button>
                           <Button
                             type="button"
                             variant="outline"
@@ -901,6 +916,14 @@ export default function UsersPage() {
                               >
                                 <Info className="size-3.5" aria-hidden="true" />
                               </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingPerm(perm)}
+                                aria-label={`Ubah permission ${perm.name}`}
+                                className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground"
+                              >
+                                <Pencil className="size-3.5" aria-hidden="true" />
+                              </button>
                               {!CORE_PERMISSIONS.has(perm.name) ? (
                                 <button
                                   type="button"
@@ -992,6 +1015,54 @@ export default function UsersPage() {
             </section>
           </div>
         </div>
+      ) : null}
+
+      {editingUser ? (
+        <EditDialog
+          title="Ubah Data User"
+          onClose={() => setEditingUser(null)}
+          fields={[
+            { key: 'name', label: 'Nama', value: editingUser.name, required: true },
+            { key: 'email', label: 'Email', value: editingUser.email, type: 'email', required: true },
+          ]}
+          onSave={async (values) => {
+            const updated = await updateUser(editingUser.id, {
+              name: String(values.name).trim(),
+              email: String(values.email).trim(),
+            })
+            setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)))
+            return `Data ${updated.name} berhasil diperbarui.`
+          }}
+        />
+      ) : null}
+
+      {editingPerm ? (
+        <EditDialog
+          title="Ubah Hak Akses"
+          onClose={() => setEditingPerm(null)}
+          fields={[
+            {
+              key: 'name',
+              label: 'Nama',
+              value: editingPerm.name,
+              required: true,
+              disabled: CORE_PERMISSIONS.has(editingPerm.name),
+              hint: CORE_PERMISSIONS.has(editingPerm.name)
+                ? 'Nama hak akses inti sistem tidak bisa diganti.'
+                : undefined,
+            },
+            { key: 'description', label: 'Keterangan', value: editingPerm.description ?? '' },
+          ]}
+          onSave={async (values) => {
+            await updatePermission(editingPerm.id, {
+              name: String(values.name).trim(),
+              description: String(values.description).trim() || null,
+            })
+            setInspectedPerm(null)
+            triggerRefresh()
+            return 'Hak akses berhasil diperbarui.'
+          }}
+        />
       ) : null}
 
       <AlertDialog

@@ -147,6 +147,7 @@ export interface TableItem {
   id: number
   number: number
   capacity: number
+  is_active: boolean
   status: 'available' | 'processing' | 'occupied'
   display_status: 'available' | 'occupied'
   customer_name: string | null
@@ -370,7 +371,11 @@ export async function fetchPaymentHistory(
 }
 
 export async function fetchTables(
-  params: { status?: 'available' | 'processing' | 'occupied'; per_page?: number },
+  params: {
+    status?: 'available' | 'processing' | 'occupied'
+    per_page?: number
+    include_inactive?: 1
+  },
   signal?: AbortSignal,
 ): Promise<TablesResponse> {
   const { data } = await http.get<TablesResponse>('/api/tables', { params, signal })

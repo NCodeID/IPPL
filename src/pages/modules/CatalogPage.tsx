@@ -7,6 +7,8 @@ import Plus from 'lucide-react/icons/plus'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
 import Search from 'lucide-react/icons/search'
 import Trash2 from 'lucide-react/icons/trash-2'
+import { IngredientManager } from '@/components/catalog/IngredientManager'
+import { UnitManager } from '@/components/catalog/UnitManager'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/Skeleton'
 import { StatusBadge } from '@/components/StatusBadge'
@@ -40,26 +42,20 @@ import {
 } from '@/components/ui/select'
 import { useUrlTab, type WorkspaceTabItem } from '@/hooks/useUrlTab'
 import {
-  adjustIngredientStock,
   createCategory,
-  createIngredient,
   createProduct,
   deleteCategory,
-  deleteIngredient,
   deleteProduct,
   fetchIngredients,
   fetchProductDetail,
-  fetchUnits,
   syncProductRecipes,
   updateCategory,
-  updateIngredient,
   updateProduct,
   type IngredientItem,
   type ProductDetail,
-  type UnitItem,
 } from '@/lib/adminApi'
 import { isRequestCanceled } from '@/lib/dashboardApi'
-import { formatNumber, formatRupiah } from '@/lib/format'
+import { formatRupiah } from '@/lib/format'
 import {
   extractApiErrorMessage,
   fetchCategories,
@@ -73,6 +69,7 @@ const CATALOG_TABS: readonly WorkspaceTabItem[] = [
   { id: 'products', label: 'Produk' },
   { id: 'categories', label: 'Kategori' },
   { id: 'ingredients', label: 'Bahan Baku' },
+  { id: 'units', label: 'Satuan' },
 ]
 
 const UNAVAILABLE_REASON_LABEL: Record<string, string> = {
@@ -104,11 +101,9 @@ export default function CatalogPage() {
   const [notice, setNotice] = useState<string | null>(null)
   const [productsRes, setProductsRes] = useState<ProductsResponse | null>(null)
 
-  // Units & Ingredients
-  const [units, setUnits] = useState<UnitItem[]>([])
+  // Ingredients (dipakai tab Bahan Baku dan resep)
   const [ingredients, setIngredients] = useState<IngredientItem[]>([])
   const [ingLoading, setIngLoading] = useState(false)
-  const [ingSearch, setIngSearch] = useState('')
 
   // Product modal
   const [productModalOpen, setProductModalOpen] = useState(false)
@@ -131,19 +126,9 @@ export default function CatalogPage() {
   const [editingCatName, setEditingCatName] = useState('')
   const [catBusy, setCatBusy] = useState(false)
 
-  // Ingredient form
-  const [ingFormOpen, setIngFormOpen] = useState(false)
-  const [editingIng, setEditingIng] = useState<IngredientItem | null>(null)
-  const [ingName, setIngName] = useState('')
-  const [ingUnitId, setIngUnitId] = useState<number | ''>('')
-  const [ingCost, setIngCost] = useState('')
-  const [ingStock, setIngStock] = useState('')
-  const [ingBusy, setIngBusy] = useState(false)
-
   const [confirmDelete, setConfirmDelete] = useState<
     | { kind: 'product'; item: CatalogProduct }
     | { kind: 'category'; item: CatalogCategory }
-    | { kind: 'ingredient'; item: IngredientItem }
     | null
   >(null)
 
@@ -196,21 +181,20 @@ export default function CatalogPage() {
   useEffect(() => {
     const controller = new AbortController()
     setIngLoading(true)
-    Promise.all([
-      fetchUnits(controller.signal),
-      fetchIngredients({ search: ingSearch.trim() || undefined, per_page: 100 }, controller.signal),
-    ])
-      .then(([u, ingRes]) => {
-        if (controller.signal.aborted) return
-        setUnits(u)
-        setIngredients(ingRes.data)
+    fetchIngredients({ per_page: 100 }, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) setIngredients(res.data)
       })
-      .catch(() => {})
+      .catch((err) => {
+        if (!controller.signal.aborted && !isRequestCanceled(err)) {
+          setErrorMessage(extractApiErrorMessage(err, 'Gagal memuat bahan baku.'))
+        }
+      })
       .finally(() => {
         if (!controller.signal.aborted) setIngLoading(false)
       })
     return () => controller.abort()
-  }, [ingSearch, refreshTick])
+  }, [refreshTick])
 
   const openCreateProduct = () => {
     setEditingProduct(null)
@@ -377,94 +361,11 @@ export default function CatalogPage() {
     }
   }
 
-  const openCreateIngredient = () => {
-    setEditingIng(null)
-    setIngName('')
-    setIngUnitId(units[0]?.id ?? '')
-    setIngCost('')
-    setIngStock('0')
-    setIngFormOpen(true)
-  }
-
-  const openEditIngredient = (ing: IngredientItem) => {
-    setEditingIng(ing)
-    setIngName(ing.name)
-    setIngUnitId(ing.unit_id)
-    setIngCost(String(ing.unit_cost))
-    setIngStock(String(ing.stock))
-    setIngFormOpen(true)
-  }
-
-  const handleSaveIngredient = async (event: React.FormEvent) => {
-    event.preventDefault()
-    if (ingBusy || !ingUnitId) return
-    setIngBusy(true)
-    setErrorMessage(null)
-    setNotice(null)
-    try {
-      const costNum = Number.parseInt(ingCost.replace(/\D/g, ''), 10) || 0
-      const stockNum = Number.parseFloat(ingStock) || 0
-      if (editingIng) {
-        await updateIngredient(editingIng.id, {
-          unit_id: Number(ingUnitId),
-          name: ingName.trim(),
-          unit_cost: costNum,
-          stock: stockNum,
-        })
-        setNotice(`Bahan "${ingName.trim()}" berhasil diperbarui.`)
-      } else {
-        await createIngredient({
-          unit_id: Number(ingUnitId),
-          name: ingName.trim(),
-          unit_cost: costNum,
-          stock: stockNum,
-        })
-        setNotice(`Bahan "${ingName.trim()}" berhasil ditambahkan.`)
-      }
-      setIngFormOpen(false)
-      triggerRefresh()
-    } catch (err) {
-      setErrorMessage(extractApiErrorMessage(err, 'Gagal menyimpan bahan baku.'))
-    } finally {
-      setIngBusy(false)
-    }
-  }
-
-  const handleAdjustStock = async (ing: IngredientItem, delta: number) => {
-    if (ingBusy) return
-    setIngBusy(true)
-    setErrorMessage(null)
-    try {
-      const res = await adjustIngredientStock(ing.id, delta)
-      setIngredients((prev) => prev.map((item) => (item.id === ing.id ? res.data : item)))
-    } catch (err) {
-      setErrorMessage(extractApiErrorMessage(err, 'Gagal menyesuaikan stok.'))
-    } finally {
-      setIngBusy(false)
-    }
-  }
-
-  const handleDeleteIngredient = async (ing: IngredientItem) => {
-    if (ingBusy) return
-    setIngBusy(true)
-    setErrorMessage(null)
-    setNotice(null)
-    try {
-      const res = await deleteIngredient(ing.id)
-      setNotice(res.message)
-      triggerRefresh()
-    } catch (err) {
-      setErrorMessage(extractApiErrorMessage(err, 'Gagal menghapus bahan baku.'))
-    } finally {
-      setIngBusy(false)
-    }
-  }
-
   return (
     <div className="space-y-6">
       <PageHeader
         title="Menu & Kategori"
-        subtitle="Kelola daftar produk makanan, minuman, resep bahan baku, dan kategori aktif."
+        subtitle="Kelola produk, resep, kategori, bahan baku, dan satuan."
         actions={
           <>
             {activeTab === 'products' ? (
@@ -476,16 +377,6 @@ export default function CatalogPage() {
               >
                 <Plus className="size-3.5" aria-hidden="true" />
                 <span>Tambah Produk</span>
-              </Button>
-            ) : activeTab === 'ingredients' ? (
-              <Button
-                type="button"
-                size="sm"
-                onClick={openCreateIngredient}
-                className="h-8 cursor-pointer gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
-              >
-                <Plus className="size-3.5" aria-hidden="true" />
-                <span>Tambah Bahan</span>
               </Button>
             ) : null}
             <Button
@@ -852,168 +743,19 @@ export default function CatalogPage() {
       ) : null}
 
       {activeTab === 'ingredients' ? (
-        <section
-          role="tabpanel"
-          id="tabpanel-ingredients"
-          aria-labelledby="tab-ingredients"
-          className="space-y-4"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-4">
-            <Input
-              type="search"
-              value={ingSearch}
-              onChange={(e) => setIngSearch(e.target.value)}
-              placeholder="Cari bahan baku..."
-              aria-label="Cari bahan baku"
-              className="h-9 max-w-xs bg-card text-sm"
-            />
-            <span className="text-xs text-muted-foreground">{ingredients.length} bahan</span>
-          </div>
+        <div role="tabpanel" id="tabpanel-ingredients" aria-labelledby="tab-ingredients">
+          <IngredientManager
+            ingredients={ingredients}
+            loading={ingLoading}
+            onChanged={triggerRefresh}
+          />
+        </div>
+      ) : null}
 
-          {ingFormOpen ? (
-            <form
-              onSubmit={handleSaveIngredient}
-              className="grid gap-3 rounded-lg border border-border bg-card p-4 sm:grid-cols-5"
-            >
-              <Input
-                required
-                value={ingName}
-                onChange={(e) => setIngName(e.target.value)}
-                placeholder="Nama bahan"
-                className="h-9 bg-card text-sm sm:col-span-2"
-              />
-              <select
-                value={ingUnitId}
-                onChange={(e) => setIngUnitId(Number(e.target.value))}
-                className="h-9 rounded-md border border-input bg-card px-2.5 text-sm"
-              >
-                {units.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name} ({u.code})
-                  </option>
-                ))}
-              </select>
-              <Input
-                type="number"
-                min={0}
-                value={ingCost}
-                onChange={(e) => setIngCost(e.target.value)}
-                placeholder="Harga satuan"
-                className="h-9 bg-card text-sm"
-              />
-              <div className="flex items-center gap-2">
-                <Input
-                  type="number"
-                  step="0.01"
-                  min={0}
-                  value={ingStock}
-                  onChange={(e) => setIngStock(e.target.value)}
-                  placeholder="Stok"
-                  className="h-9 bg-card text-sm"
-                />
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={ingBusy}
-                  className="h-9 cursor-pointer bg-primary px-3 text-xs font-semibold text-primary-foreground"
-                >
-                  Simpan
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setIngFormOpen(false)}
-                  className="h-9 cursor-pointer px-2.5 text-xs"
-                >
-                  Batal
-                </Button>
-              </div>
-            </form>
-          ) : null}
-
-          <div className="overflow-hidden rounded-lg border border-border bg-card">
-            {ingLoading && ingredients.length === 0 ? (
-              <div className="space-y-2 p-5">
-                <Skeleton className="h-10 w-full" />
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-border bg-secondary/45 text-xs font-medium text-muted-foreground">
-                    <tr>
-                      <th className="px-5 py-2.5">Bahan baku</th>
-                      <th className="px-4 py-2.5 text-right">Harga/satuan</th>
-                      <th className="px-4 py-2.5 text-right">Stok</th>
-                      <th className="px-4 py-2.5">Status</th>
-                      <th className="px-5 py-2.5 text-right">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {ingredients.map((ing) => (
-                      <tr key={ing.id} className="hover:bg-secondary/35">
-                        <td className="px-5 py-3 font-medium text-foreground">{ing.name}</td>
-                        <td className="px-4 py-3 text-right tabular-nums text-muted-foreground">
-                          {formatRupiah(ing.unit_cost)} / {ing.unit?.code ?? 'unit'}
-                        </td>
-                        <td className="px-4 py-3 text-right font-semibold tabular-nums text-foreground">
-                          {formatNumber(ing.stock)} {ing.unit?.code ?? ''}
-                        </td>
-                        <td className="px-4 py-3">
-                          <StatusBadge
-                            variant={ing.is_active ? 'success' : 'neutral'}
-                            label={ing.is_active ? 'Aktif' : 'Nonaktif'}
-                          />
-                        </td>
-                        <td className="px-5 py-3 text-right">
-                          <div className="inline-flex items-center justify-end gap-1">
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              disabled={ingBusy}
-                              onClick={() => void handleAdjustStock(ing, -1)}
-                              className="h-7 cursor-pointer px-2 text-xs"
-                            >
-                              -1
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              disabled={ingBusy}
-                              onClick={() => void handleAdjustStock(ing, 1)}
-                              className="h-7 cursor-pointer px-2 text-xs"
-                            >
-                              +1
-                            </Button>
-                            <button
-                              type="button"
-                              onClick={() => openEditIngredient(ing)}
-                              aria-label={`Edit ${ing.name}`}
-                              className="inline-flex size-7 cursor-pointer items-center justify-center rounded border border-border bg-card text-muted-foreground hover:bg-secondary"
-                            >
-                              <Pencil className="size-3.5" aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={ingBusy}
-                              onClick={() => setConfirmDelete({ kind: 'ingredient', item: ing })}
-                              aria-label={`Hapus ${ing.name}`}
-                              className="inline-flex size-7 cursor-pointer items-center justify-center rounded border border-border bg-card text-muted-foreground hover:bg-status-error-bg hover:text-destructive"
-                            >
-                              <Trash2 className="size-3.5" aria-hidden="true" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </section>
+      {activeTab === 'units' ? (
+        <div role="tabpanel" id="tabpanel-units" aria-labelledby="tab-units">
+          <UnitManager />
+        </div>
       ) : null}
 
       {/* Product Create/Edit Modal */}
@@ -1218,9 +960,7 @@ export default function CatalogPage() {
               onClick={() => {
                 if (!confirmDelete) return
                 if (confirmDelete.kind === 'product') void handleDeleteProduct(confirmDelete.item)
-                else if (confirmDelete.kind === 'category')
-                  void handleDeleteCategory(confirmDelete.item)
-                else void handleDeleteIngredient(confirmDelete.item)
+                else void handleDeleteCategory(confirmDelete.item)
                 setConfirmDelete(null)
               }}
             >

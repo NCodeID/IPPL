@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import AlertTriangle from 'lucide-react/icons/alert-triangle'
+import Pencil from 'lucide-react/icons/pencil'
 import Plus from 'lucide-react/icons/plus'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
 import Trash2 from 'lucide-react/icons/trash-2'
+import { EditDialog } from '@/components/EditDialog'
 import { OrderDetailModal } from '@/components/kasir/OrderDetailModal'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/Skeleton'
@@ -74,6 +76,7 @@ export default function OrdersPage() {
   const [tableNotice, setTableNotice] = useState<string | null>(null)
   const [tableError, setTableError] = useState<string | null>(null)
   const [confirmDeleteTable, setConfirmDeleteTable] = useState<TableItem | null>(null)
+  const [editingTable, setEditingTable] = useState<TableItem | null>(null)
 
   const triggerRefresh = useCallback(() => {
     setRefreshTick((prev) => prev + 1)
@@ -112,7 +115,7 @@ export default function OrdersPage() {
     const controller = new AbortController()
     setTablesLoading(true)
     setTableError(null)
-    fetchTables({ per_page: 100 }, controller.signal)
+    fetchTables({ per_page: 100, include_inactive: 1 }, controller.signal)
       .then((res) => {
         if (!controller.signal.aborted) setTables(res.data)
       })
@@ -524,10 +527,14 @@ export default function OrdersPage() {
                           {t.capacity} orang
                         </td>
                         <td className="px-4 py-3">
-                          <StatusBadge
-                            variant={t.status === 'available' ? 'success' : 'warning'}
-                            label={t.status === 'available' ? 'Tersedia' : 'Terisi'}
-                          />
+                          {t.is_active ? (
+                            <StatusBadge
+                              variant={t.status === 'available' ? 'success' : 'warning'}
+                              label={t.status === 'available' ? 'Tersedia' : 'Terisi'}
+                            />
+                          ) : (
+                            <StatusBadge variant="neutral" label="Nonaktif" />
+                          )}
                         </td>
                         <td className="px-5 py-3 text-right">
                           <div className="inline-flex items-center justify-end gap-1.5">
@@ -554,6 +561,15 @@ export default function OrdersPage() {
                             <button
                               type="button"
                               disabled={tableBusy}
+                              onClick={() => setEditingTable(t)}
+                              aria-label={`Ubah meja ${t.number}`}
+                              className="inline-flex size-7 cursor-pointer items-center justify-center rounded border border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground"
+                            >
+                              <Pencil className="size-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={tableBusy}
                               onClick={() => setConfirmDeleteTable(t)}
                               aria-label={`Hapus meja ${t.number}`}
                               className="inline-flex size-7 cursor-pointer items-center justify-center rounded border border-border bg-card text-muted-foreground hover:bg-status-error-bg hover:text-destructive"
@@ -573,6 +589,42 @@ export default function OrdersPage() {
       ) : null}
 
       <OrderDetailModal orderId={detailOrderId} onClose={() => setDetailOrderId(null)} />
+
+      {editingTable ? (
+        <EditDialog
+          title={`Ubah Meja ${editingTable.number}`}
+          onClose={() => setEditingTable(null)}
+          fields={[
+            {
+              key: 'number',
+              label: 'Nomor meja',
+              value: String(editingTable.number),
+              type: 'number',
+              required: true,
+              min: 1,
+            },
+            {
+              key: 'capacity',
+              label: 'Kapasitas (orang)',
+              value: String(editingTable.capacity),
+              type: 'number',
+              required: true,
+              min: 1,
+              max: 50,
+            },
+            { key: 'is_active', label: 'Meja aktif', value: editingTable.is_active, type: 'checkbox' },
+          ]}
+          onSave={async (values) => {
+            const res = await updateTable(editingTable.id, {
+              number: Number(values.number),
+              capacity: Number(values.capacity),
+              is_active: values.is_active === true,
+            })
+            triggerRefresh()
+            return res.message
+          }}
+        />
+      ) : null}
 
       <AlertDialog
         open={confirmDeleteTable !== null}

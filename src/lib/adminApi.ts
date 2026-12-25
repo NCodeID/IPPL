@@ -473,6 +473,24 @@ export async function fetchUnits(signal?: AbortSignal): Promise<UnitItem[]> {
   return data.data
 }
 
+export async function createUnit(payload: { code: string; name: string }) {
+  const { data } = await http.post<{ message: string; data: UnitItem }>('/api/units', payload)
+  return data
+}
+
+export async function updateUnit(unitId: number, payload: { code: string; name: string }) {
+  const { data } = await http.put<{ message: string; data: UnitItem }>(
+    `/api/units/${unitId}`,
+    payload,
+  )
+  return data
+}
+
+export async function deleteUnit(unitId: number) {
+  const { data } = await http.delete<{ message: string }>(`/api/units/${unitId}`)
+  return data
+}
+
 export async function fetchIngredients(
   params: { search?: string; active_only?: boolean; page?: number; per_page?: number },
   signal?: AbortSignal,

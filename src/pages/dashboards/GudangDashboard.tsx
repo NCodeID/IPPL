@@ -4,6 +4,7 @@ import AlertTriangle from 'lucide-react/icons/alert-triangle'
 import Plus from 'lucide-react/icons/plus'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
 import Trash2 from 'lucide-react/icons/trash-2'
+import { IngredientManager } from '@/components/catalog/IngredientManager'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/Skeleton'
 import { StatusBadge } from '@/components/StatusBadge'
@@ -20,7 +21,6 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useUrlTab, type WorkspaceTabItem } from '@/hooks/useUrlTab'
 import {
-  adjustIngredientStock,
   createPurchaseRequest,
   fetchIngredients,
   fetchPurchaseRequestDetail,
@@ -76,7 +76,6 @@ export default function GudangDashboard() {
 
   const [ingredients, setIngredients] = useState<IngredientItem[]>([])
   const [notice, setNotice] = useState<string | null>(null)
-  const [stockBusy, setStockBusy] = useState(false)
 
   // Create PR modal
   const [createPrOpen, setCreatePrOpen] = useState(false)
@@ -186,14 +185,16 @@ export default function GudangDashboard() {
     return () => controller.abort()
   }, [activeTab, selectedSettlementId, refreshTick])
 
+  const activeIngredients = ingredients.filter((ing) => ing.is_active)
+
   const openCreatePr = async () => {
     setCreatePrOpen(true)
     setErrorMessage(null)
     try {
       const ingRes = ingredients.length > 0 ? { data: ingredients } : await fetchIngredients({ per_page: 100 })
       setIngredients(ingRes.data)
-      if (prRows.length === 0 && ingRes.data.length > 0) {
-        const first = ingRes.data[0]
+      const first = ingRes.data.find((ing) => ing.is_active)
+      if (prRows.length === 0 && first) {
         setPrRows([
           {
             ingredient_id: first.id,
@@ -277,22 +278,6 @@ export default function GudangDashboard() {
       toast.error(msg)
     } finally {
       setSettleSaving(false)
-    }
-  }
-
-  const handleAdjustStock = async (ing: IngredientItem, delta: number) => {
-    if (stockBusy) return
-    setStockBusy(true)
-    setErrorMessage(null)
-    try {
-      const res = await adjustIngredientStock(ing.id, delta)
-      setIngredients((prev) => prev.map((item) => (item.id === ing.id ? res.data : item)))
-      toast.success(`Stok ${ing.name} diperbarui.`)
-    } catch {
-      setErrorMessage('Gagal menyesuaikan stok bahan baku.')
-      toast.error('Gagal menyesuaikan stok bahan baku.')
-    } finally {
-      setStockBusy(false)
     }
   }
 
@@ -755,71 +740,9 @@ export default function GudangDashboard() {
       ) : null}
 
       {activeTab === 'ingredients' ? (
-        <section
-          role="tabpanel"
-          id="tabpanel-ingredients"
-          aria-labelledby="tab-ingredients"
-          className="overflow-hidden rounded-lg border border-border bg-card"
-        >
-          <div className="border-b border-border px-5 py-3.5">
-            <h2 className="text-sm font-semibold text-foreground">Stok Bahan Baku</h2>
-          </div>
-          {loading && ingredients.length === 0 ? (
-            <div className="space-y-2 p-5">
-              <Skeleton className="h-10 w-full" />
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-border bg-secondary/45 text-xs font-medium text-muted-foreground">
-                  <tr>
-                    <th className="px-5 py-2.5">Bahan</th>
-                    <th className="px-4 py-2.5 text-right">Harga/satuan</th>
-                    <th className="px-4 py-2.5 text-right">Stok</th>
-                    <th className="px-5 py-2.5 text-right">Penyesuaian</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {ingredients.map((ing) => (
-                    <tr key={ing.id} className="hover:bg-secondary/35">
-                      <td className="px-5 py-3 font-medium text-foreground">{ing.name}</td>
-                      <td className="px-4 py-3 text-right tabular-nums text-muted-foreground">
-                        {formatRupiah(ing.unit_cost)} / {ing.unit?.code ?? ''}
-                      </td>
-                      <td className="px-4 py-3 text-right font-semibold tabular-nums text-foreground">
-                        {formatNumber(ing.stock)} {ing.unit?.code ?? ''}
-                      </td>
-                      <td className="px-5 py-3 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={stockBusy}
-                            onClick={() => void handleAdjustStock(ing, -1)}
-                            className="h-7 cursor-pointer px-2 text-xs"
-                          >
-                            -1
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={stockBusy}
-                            onClick={() => void handleAdjustStock(ing, 1)}
-                            className="h-7 cursor-pointer px-2 text-xs"
-                          >
-                            +1
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
+        <div role="tabpanel" id="tabpanel-ingredients" aria-labelledby="tab-ingredients">
+          <IngredientManager ingredients={ingredients} loading={loading} onChanged={triggerRefresh} />
+        </div>
       ) : null}
 
       <Dialog
@@ -855,7 +778,7 @@ export default function GudangDashboard() {
                     }}
                     className="h-8 flex-1 rounded-md border border-input bg-card px-2 text-xs"
                   >
-                    {ingredients.map((ing) => (
+                    {activeIngredients.map((ing) => (
                       <option key={ing.id} value={ing.id}>
                         {ing.name} ({ing.unit?.code ?? ''})
                       </option>
@@ -903,14 +826,14 @@ export default function GudangDashboard() {
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={ingredients.length === 0}
+                disabled={activeIngredients.length === 0}
                 onClick={() =>
                   setPrRows((prev) => [
                     ...prev,
                     {
-                      ingredient_id: ingredients[0]?.id ?? 0,
+                      ingredient_id: activeIngredients[0]?.id ?? 0,
                       estimated_quantity: '1',
-                      estimated_price: String(ingredients[0]?.unit_cost ?? 0),
+                      estimated_price: String(activeIngredients[0]?.unit_cost ?? 0),
                     },
                   ])
                 }
