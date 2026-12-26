@@ -2,6 +2,7 @@
 
 use App\Models\CashCategory;
 use App\Models\CashTransaction;
+use App\Models\Order;
 use App\Models\Payment;
 use App\Models\PaymentMethod;
 use App\Models\Permission;
@@ -65,7 +66,13 @@ test('unavailable or ambiguous Snap creation leaves one pending intent and retri
     $response = $this->actingAs($actor, 'sanctum')->postJson('/api/orders/'.$order->id.'/payments', ['method' => 'qris']);
     expect($response->status())->toBeIn([202, 503]);
     // DPPL 5.4.5: selama belum punya snap_token, permintaan Snap dikirim lagi untuk payment yang sama.
-    $this->postJson('/api/orders/'.$order->id.'/payments', ['method' => 'qris'])->assertStatus($failure === 'server' ? 503 : 202);
+    $retry = $this->postJson('/api/orders/'.$order->id.'/payments', ['method' => 'qris'])
+        ->assertStatus(in_array($failure, ['timeout', 'server'], true) ? 503 : 202);
+    // SKPL UC-27: bila Midtrans tidak bisa dihubungi, kasir harus mendapat pesan gagal.
+    if ($failure === 'timeout') {
+        $retry->assertJsonPath('message', 'Midtrans tidak dapat dihubungi. Periksa koneksi internet, lalu buat kode QRIS lagi.');
+        expect($order->fresh()->status)->toBe(Order::STATUS_SERVED);
+    }
     $this->postJson('/api/orders/'.$order->id.'/payments', ['method' => 'cash', 'tendered_amount' => 200000])->assertConflict();
     expect(Payment::sole()->status)->toBe('pending');
     expect(Payment::sole()->snap_token)->toBeNull();

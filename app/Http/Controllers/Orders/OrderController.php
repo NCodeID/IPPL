@@ -1098,7 +1098,7 @@ class OrderController extends Controller
             ]);
         } catch (ConnectionException) {
             // shortcut: lost responses stay pending; recovery needs a reviewed dispatch protocol.
-            return $this->qrisResponse($current, $payment, $settings, 202);
+            abort(503, 'Midtrans tidak dapat dihubungi. Periksa koneksi internet, lalu buat kode QRIS lagi.');
         }
         $token = $response->json('token');
         $redirectUrl = $response->json('redirect_url');
