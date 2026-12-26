@@ -331,7 +331,12 @@ export default function CatalogPage() {
   }
 
   const handleRenameCategory = async (catId: number) => {
-    if (!editingCatName.trim() || catBusy) return
+    if (catBusy) return
+    if (!editingCatName.trim()) {
+      setNotice(null)
+      setErrorMessage('Nama kategori wajib diisi.')
+      return
+    }
     setCatBusy(true)
     setErrorMessage(null)
     setNotice(null)
