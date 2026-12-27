@@ -60,15 +60,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     try {
       await logoutRequest()
+    } catch {
+      // Sesi sudah berakhir atau server tidak terjangkau: tetap kembali ke halaman login.
     } finally {
       setUser(null)
     }
   }, [])
 
-  const value = useMemo(
-    () => ({ user, loading, login, logout }),
-    [user, loading, login, logout],
-  )
+  const value = useMemo(() => ({ user, loading, login, logout }), [user, loading, login, logout])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

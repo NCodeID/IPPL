@@ -1,5 +1,6 @@
+import type { PrStatus } from '@/lib/prStatus'
 import { isAxiosError } from 'axios'
-import type { DashboardPeriod } from '@/lib/format'
+import type { ReportPeriod } from '@/lib/format'
 import { http } from '@/lib/http'
 
 export interface PaginationMeta {
@@ -99,6 +100,7 @@ export interface FinanceTransactionRow {
   id: number
   amount: number
   transacted_at: string | null
+  description: string | null
   category: {
     id: number
     name: string
@@ -146,6 +148,7 @@ export interface TableItem {
   id: number
   number: number
   capacity: number
+  is_active: boolean
   status: 'available' | 'processing' | 'occupied'
   display_status: 'available' | 'occupied'
   customer_name: string | null
@@ -206,7 +209,7 @@ export interface PurchaseRequestRow {
   id: number
   request_number: string
   requester: { id: number; name: string; role: string | null } | null
-  status: 'pending' | 'approved' | 'rejected'
+  status: PrStatus
   note: string | null
   items_count: number
   estimated_total: number
@@ -295,10 +298,7 @@ export function isRequestCanceled(err: unknown): boolean {
 }
 
 export async function fetchSalesReports(
-  params: {
-    period?: DashboardPeriod
-    start_date?: string
-    end_date?: string
+  params: Partial<ReportPeriod> & {
     search?: string
     payment_method?: 'cash' | 'qris' | 'transfer' | 'card'
     page?: number
@@ -311,10 +311,7 @@ export async function fetchSalesReports(
 }
 
 export async function fetchBestSellers(
-  params: {
-    period?: DashboardPeriod
-    start_date?: string
-    end_date?: string
+  params: Partial<ReportPeriod> & {
     search?: string
     category_id?: number
     sort?: 'quantity' | 'revenue' | 'contribution'
@@ -369,7 +366,11 @@ export async function fetchPaymentHistory(
 }
 
 export async function fetchTables(
-  params: { status?: 'available' | 'processing' | 'occupied'; per_page?: number },
+  params: {
+    status?: 'available' | 'processing' | 'occupied'
+    per_page?: number
+    include_inactive?: 1
+  },
   signal?: AbortSignal,
 ): Promise<TablesResponse> {
   const { data } = await http.get<TablesResponse>('/api/tables', { params, signal })

@@ -7,12 +7,12 @@ import { StatusBadge } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { fetchBestSellerDetail, type BestSellerDetail } from '@/lib/adminApi'
 import { isRequestCanceled } from '@/lib/dashboardApi'
-import { formatNumber, formatRupiah, type DashboardPeriod } from '@/lib/format'
+import { formatNumber, formatRupiah, type ReportPeriod } from '@/lib/format'
 import { extractApiErrorMessage } from '@/lib/kasirApi'
 
 interface BestSellerDetailModalProps {
   productId: number | null
-  period: DashboardPeriod
+  period: ReportPeriod
   onClose: () => void
 }
 
@@ -29,6 +29,8 @@ export function BestSellerDetailModal({
   const [loading, setLoading] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
+  const { period: preset, start_date, end_date } = period
+
   useEffect(() => {
     if (productId === null) {
       setDetail(null)
@@ -40,7 +42,7 @@ export function BestSellerDetailModal({
     setLoading(true)
     setErrorMessage(null)
 
-    fetchBestSellerDetail(productId, { period }, controller.signal)
+    fetchBestSellerDetail(productId, { period: preset, start_date, end_date }, controller.signal)
       .then((data) => {
         if (!controller.signal.aborted) setDetail(data)
       })
@@ -54,7 +56,7 @@ export function BestSellerDetailModal({
       })
 
     return () => controller.abort()
-  }, [productId, period])
+  }, [productId, preset, start_date, end_date])
 
   useEffect(() => {
     if (productId === null) return

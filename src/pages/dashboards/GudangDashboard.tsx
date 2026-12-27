@@ -4,9 +4,10 @@ import AlertTriangle from 'lucide-react/icons/alert-triangle'
 import Plus from 'lucide-react/icons/plus'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
 import Trash2 from 'lucide-react/icons/trash-2'
+import { IngredientManager } from '@/components/catalog/IngredientManager'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/Skeleton'
-import { StatusBadge, type StatusBadgeVariant } from '@/components/StatusBadge'
+import { StatusBadge } from '@/components/StatusBadge'
 import { WorkspaceTabs } from '@/components/WorkspaceTabs'
 import { Button } from '@/components/ui/button'
 import {
@@ -20,7 +21,6 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useUrlTab, type WorkspaceTabItem } from '@/hooks/useUrlTab'
 import {
-  adjustIngredientStock,
   createPurchaseRequest,
   fetchIngredients,
   fetchPurchaseRequestDetail,
@@ -38,6 +38,8 @@ import {
   type PurchaseRequestRow,
 } from '@/lib/dashboardApi'
 import { formatNumber, formatRupiah, formatShortDateTime } from '@/lib/format'
+import { extractApiErrorMessage } from '@/lib/kasirApi'
+import { getPrStatusMeta } from '@/lib/prStatus'
 
 const GUDANG_TABS: readonly WorkspaceTabItem[] = [
   { id: 'purchase-requests', label: 'Purchase Request' },
@@ -47,15 +49,10 @@ const GUDANG_TABS: readonly WorkspaceTabItem[] = [
 
 type PrStatusFilter = 'all' | 'pending' | 'approved' | 'rejected'
 type SettlementStatusFilter = 'all' | 'pending_settlement' | 'completed'
-
-const PR_STATUS_META: Record<
-  PurchaseRequestRow['status'],
-  { label: string; variant: StatusBadgeVariant }
-> = {
-  pending: { label: 'Menunggu', variant: 'warning' },
-  approved: { label: 'Disetujui', variant: 'success' },
-  rejected: { label: 'Ditolak', variant: 'error' },
-}
+type SettleTarget = Pick<
+  PurchaseRequestDetail,
+  'id' | 'request_number' | 'revision_requested' | 'note' | 'items'
+>
 
 const alertIcon = <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
 
@@ -79,18 +76,22 @@ export default function GudangDashboard() {
 
   const [ingredients, setIngredients] = useState<IngredientItem[]>([])
   const [notice, setNotice] = useState<string | null>(null)
-  const [stockBusy, setStockBusy] = useState(false)
 
   // Create PR modal
   const [createPrOpen, setCreatePrOpen] = useState(false)
   const [prNote, setPrNote] = useState('')
-  const [prRows, setPrRows] = useState<{ ingredient_id: number; estimated_quantity: string; estimated_price: string }[]>([])
+  const [prRows, setPrRows] = useState<
+    { ingredient_id: number; estimated_quantity: string; estimated_price: string }[]
+  >([])
   const [prSaving, setPrSaving] = useState(false)
 
   // Submit settlement modal
   const [submitSettleOpen, setSubmitSettleOpen] = useState(false)
   const [settleNote, setSettleNote] = useState('')
-  const [settleRows, setSettleRows] = useState<{ id: number; name: string; actual_quantity: string; actual_price: string }[]>([])
+  const [settleTarget, setSettleTarget] = useState<SettleTarget | null>(null)
+  const [settleRows, setSettleRows] = useState<
+    { id: number; name: string; actual_quantity: string; actual_price: string }[]
+  >([])
   const [settleSaving, setSettleSaving] = useState(false)
 
   const triggerRefresh = useCallback(() => {
@@ -188,14 +189,17 @@ export default function GudangDashboard() {
     return () => controller.abort()
   }, [activeTab, selectedSettlementId, refreshTick])
 
+  const activeIngredients = ingredients.filter((ing) => ing.is_active)
+
   const openCreatePr = async () => {
     setCreatePrOpen(true)
     setErrorMessage(null)
     try {
-      const ingRes = ingredients.length > 0 ? { data: ingredients } : await fetchIngredients({ per_page: 100 })
+      const ingRes =
+        ingredients.length > 0 ? { data: ingredients } : await fetchIngredients({ per_page: 100 })
       setIngredients(ingRes.data)
-      if (prRows.length === 0 && ingRes.data.length > 0) {
-        const first = ingRes.data[0]
+      const first = ingRes.data.find((ing) => ing.is_active)
+      if (prRows.length === 0 && first) {
         setPrRows([
           {
             ingredient_id: first.id,
@@ -218,8 +222,8 @@ export default function GudangDashboard() {
     try {
       const items = prRows.map((r) => ({
         ingredient_id: r.ingredient_id,
-        estimated_quantity: Number.parseFloat(r.estimated_quantity) || 1,
-        estimated_price: Number.parseInt(r.estimated_price, 10) || 0,
+        estimated_quantity: Number(r.estimated_quantity),
+        estimated_price: Number(r.estimated_price),
       }))
       const res = await createPurchaseRequest({
         ...(prNote.trim() ? { note: prNote.trim() } : {}),
@@ -231,16 +235,20 @@ export default function GudangDashboard() {
       setPrNote('')
       setPrRows([])
       triggerRefresh()
-    } catch {
-      setErrorMessage('Gagal membuat purchase request.')
-      toast.error('Gagal membuat purchase request.')
+    } catch (err) {
+      const msg = extractApiErrorMessage(err, 'Gagal membuat purchase request.')
+      setErrorMessage(msg)
+      toast.error(msg)
     } finally {
       setPrSaving(false)
     }
   }
 
-  const openSubmitSettlement = (detail: PurchaseRequestDetail) => {
-    setSettleNote(detail.note ?? '')
+  const openSubmitSettlement = (detail: SettleTarget) => {
+    setErrorMessage(null)
+    setSettleTarget(detail)
+    // Saat revisi, note berisi catatan Akuntan, jadi jangan dikirim balik sebagai catatan nota.
+    setSettleNote(detail.revision_requested ? '' : (detail.note ?? ''))
     setSettleRows(
       detail.items.map((item) => ({
         id: item.id,
@@ -254,44 +262,29 @@ export default function GudangDashboard() {
 
   const handleSubmitSettlement = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (!prDetail || settleSaving) return
+    if (!settleTarget || settleSaving) return
     setSettleSaving(true)
     setErrorMessage(null)
     setNotice(null)
     try {
-      const res = await submitPurchaseRequestSettlement(prDetail.id, {
+      const res = await submitPurchaseRequestSettlement(settleTarget.id, {
         ...(settleNote.trim() ? { note: settleNote.trim() } : {}),
         items: settleRows.map((r) => ({
           id: r.id,
-          actual_quantity: Number.parseFloat(r.actual_quantity) || 0,
-          actual_price: Number.parseInt(r.actual_price, 10) || 0,
+          actual_quantity: Number(r.actual_quantity),
+          actual_price: Number(r.actual_price),
         })),
       })
       setNotice(res.message)
       toast.success(res.message)
       setSubmitSettleOpen(false)
       triggerRefresh()
-    } catch {
-      setErrorMessage('Gagal mengirim realisasi settlement.')
-      toast.error('Gagal mengirim realisasi settlement.')
+    } catch (err) {
+      const msg = extractApiErrorMessage(err, 'Gagal mengirim realisasi settlement.')
+      setErrorMessage(msg)
+      toast.error(msg)
     } finally {
       setSettleSaving(false)
-    }
-  }
-
-  const handleAdjustStock = async (ing: IngredientItem, delta: number) => {
-    if (stockBusy) return
-    setStockBusy(true)
-    setErrorMessage(null)
-    try {
-      const res = await adjustIngredientStock(ing.id, delta)
-      setIngredients((prev) => prev.map((item) => (item.id === ing.id ? res.data : item)))
-      toast.success(`Stok ${ing.name} diperbarui.`)
-    } catch {
-      setErrorMessage('Gagal menyesuaikan stok bahan baku.')
-      toast.error('Gagal menyesuaikan stok bahan baku.')
-    } finally {
-      setStockBusy(false)
     }
   }
 
@@ -411,7 +404,7 @@ export default function GudangDashboard() {
             ) : (
               <div className="divide-y divide-border">
                 {requests.map((pr) => {
-                  const meta = PR_STATUS_META[pr.status]
+                  const meta = getPrStatusMeta(pr.status)
                   const isSelected = pr.id === selectedPrId
                   return (
                     <button
@@ -462,8 +455,8 @@ export default function GudangDashboard() {
                     <dd className="flex items-center gap-2 font-semibold tabular-nums text-foreground">
                       <span>{prDetail.request_number}</span>
                       <StatusBadge
-                        variant={PR_STATUS_META[prDetail.status].variant}
-                        label={PR_STATUS_META[prDetail.status].label}
+                        variant={getPrStatusMeta(prDetail.status).variant}
+                        label={getPrStatusMeta(prDetail.status).label}
                       />
                     </dd>
                   </div>
@@ -537,14 +530,16 @@ export default function GudangDashboard() {
                   </table>
                 </div>
 
-                {prDetail.status === 'approved' ? (
+                {prDetail.status === 'approved' || prDetail.revision_requested ? (
                   <Button
                     type="button"
                     size="sm"
                     onClick={() => openSubmitSettlement(prDetail)}
                     className="h-9 w-full cursor-pointer rounded-md bg-primary text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
                   >
-                    Input Realisasi / Settlement
+                    {prDetail.revision_requested
+                      ? 'Perbaiki Realisasi'
+                      : 'Input Realisasi / Settlement'}
                   </Button>
                 ) : null}
               </div>
@@ -566,9 +561,7 @@ export default function GudangDashboard() {
         >
           <section className="flex min-h-[320px] flex-col overflow-hidden rounded-lg border border-border bg-card lg:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3.5">
-              <h2 className="text-sm font-semibold text-foreground">
-                Daftar Settlement Pembelian
-              </h2>
+              <h2 className="text-sm font-semibold text-foreground">Daftar Settlement Pembelian</h2>
               <div className="inline-flex rounded-md border border-border bg-background p-0.5 text-xs">
                 {(
                   [
@@ -624,7 +617,13 @@ export default function GudangDashboard() {
                           </span>
                           <StatusBadge
                             variant={item.status === 'completed' ? 'success' : 'warning'}
-                            label={item.status === 'completed' ? 'Selesai' : 'Menunggu'}
+                            label={
+                              item.status === 'completed'
+                                ? 'Selesai'
+                                : item.revision_requested
+                                  ? 'Perlu revisi'
+                                  : 'Menunggu'
+                            }
                           />
                         </div>
                         <p className="text-xs text-muted-foreground">
@@ -720,6 +719,23 @@ export default function GudangDashboard() {
                     </tbody>
                   </table>
                 </div>
+
+                {settlementDetail.revision_requested ? (
+                  <>
+                    <p className="rounded-md bg-status-warning-bg px-3 py-2 text-xs text-foreground">
+                      <span className="font-semibold">Catatan revisi Akuntan: </span>
+                      {settlementDetail.note}
+                    </p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => openSubmitSettlement(settlementDetail)}
+                      className="h-9 w-full cursor-pointer rounded-md bg-primary text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
+                    >
+                      Perbaiki Realisasi
+                    </Button>
+                  </>
+                ) : null}
               </div>
             ) : (
               <p className="p-6 text-sm text-muted-foreground">
@@ -731,71 +747,13 @@ export default function GudangDashboard() {
       ) : null}
 
       {activeTab === 'ingredients' ? (
-        <section
-          role="tabpanel"
-          id="tabpanel-ingredients"
-          aria-labelledby="tab-ingredients"
-          className="overflow-hidden rounded-lg border border-border bg-card"
-        >
-          <div className="border-b border-border px-5 py-3.5">
-            <h2 className="text-sm font-semibold text-foreground">Stok Bahan Baku</h2>
-          </div>
-          {loading && ingredients.length === 0 ? (
-            <div className="space-y-2 p-5">
-              <Skeleton className="h-10 w-full" />
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-border bg-secondary/45 text-xs font-medium text-muted-foreground">
-                  <tr>
-                    <th className="px-5 py-2.5">Bahan</th>
-                    <th className="px-4 py-2.5 text-right">Harga/satuan</th>
-                    <th className="px-4 py-2.5 text-right">Stok</th>
-                    <th className="px-5 py-2.5 text-right">Penyesuaian</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {ingredients.map((ing) => (
-                    <tr key={ing.id} className="hover:bg-secondary/35">
-                      <td className="px-5 py-3 font-medium text-foreground">{ing.name}</td>
-                      <td className="px-4 py-3 text-right tabular-nums text-muted-foreground">
-                        {formatRupiah(ing.unit_cost)} / {ing.unit?.code ?? ''}
-                      </td>
-                      <td className="px-4 py-3 text-right font-semibold tabular-nums text-foreground">
-                        {formatNumber(ing.stock)} {ing.unit?.code ?? ''}
-                      </td>
-                      <td className="px-5 py-3 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={stockBusy}
-                            onClick={() => void handleAdjustStock(ing, -1)}
-                            className="h-7 cursor-pointer px-2 text-xs"
-                          >
-                            -1
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={stockBusy}
-                            onClick={() => void handleAdjustStock(ing, 1)}
-                            className="h-7 cursor-pointer px-2 text-xs"
-                          >
-                            +1
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
+        <div role="tabpanel" id="tabpanel-ingredients" aria-labelledby="tab-ingredients">
+          <IngredientManager
+            ingredients={ingredients}
+            loading={loading}
+            onChanged={triggerRefresh}
+          />
+        </div>
       ) : null}
 
       <Dialog
@@ -831,13 +789,14 @@ export default function GudangDashboard() {
                     }}
                     className="h-8 flex-1 rounded-md border border-input bg-card px-2 text-xs"
                   >
-                    {ingredients.map((ing) => (
+                    {activeIngredients.map((ing) => (
                       <option key={ing.id} value={ing.id}>
                         {ing.name} ({ing.unit?.code ?? ''})
                       </option>
                     ))}
                   </select>
                   <Input
+                    required
                     type="number"
                     step="0.01"
                     min="0.01"
@@ -853,6 +812,7 @@ export default function GudangDashboard() {
                     className="h-8 w-20 bg-card text-xs"
                   />
                   <Input
+                    required
                     type="number"
                     min={0}
                     value={row.estimated_price}
@@ -879,14 +839,14 @@ export default function GudangDashboard() {
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={ingredients.length === 0}
+                disabled={activeIngredients.length === 0}
                 onClick={() =>
                   setPrRows((prev) => [
                     ...prev,
                     {
-                      ingredient_id: ingredients[0]?.id ?? 0,
+                      ingredient_id: activeIngredients[0]?.id ?? 0,
                       estimated_quantity: '1',
-                      estimated_price: String(ingredients[0]?.unit_cost ?? 0),
+                      estimated_price: String(activeIngredients[0]?.unit_cost ?? 0),
                     },
                   ])
                 }
@@ -905,6 +865,11 @@ export default function GudangDashboard() {
                 className="h-9 bg-card text-sm"
               />
             </div>
+            {errorMessage ? (
+              <p role="alert" className="text-xs text-destructive">
+                {errorMessage}
+              </p>
+            ) : null}
             <DialogFooter>
               <Button
                 type="button"
@@ -929,16 +894,30 @@ export default function GudangDashboard() {
       </Dialog>
 
       <Dialog
-        open={submitSettleOpen && prDetail !== null}
+        open={submitSettleOpen && settleTarget !== null}
         onOpenChange={(open) => {
           if (!open && !settleSaving) setSubmitSettleOpen(false)
         }}
       >
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Input Realisasi — {prDetail?.request_number}</DialogTitle>
+            <DialogTitle>
+              {settleTarget?.revision_requested ? 'Perbaiki' : 'Input'} Realisasi —{' '}
+              {settleTarget?.request_number}
+            </DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSubmitSettlement} className="space-y-4">
+            {settleTarget?.revision_requested ? (
+              <p className="rounded-md bg-status-warning-bg px-3 py-2 text-xs text-foreground">
+                <span className="font-semibold">Catatan revisi Akuntan: </span>
+                {settleTarget.note}
+              </p>
+            ) : null}
+            <div className="flex gap-2 text-[11px] font-medium text-muted-foreground">
+              <span className="flex-1">Bahan</span>
+              <span className="w-20">Jumlah aktual</span>
+              <span className="w-24">Harga satuan</span>
+            </div>
             <div className="max-h-64 space-y-2 overflow-y-auto">
               {settleRows.map((row, idx) => (
                 <div key={row.id} className="flex items-center gap-2 text-xs">
@@ -947,6 +926,8 @@ export default function GudangDashboard() {
                     type="number"
                     step="0.01"
                     min="0"
+                    required
+                    aria-label={`Jumlah aktual ${row.name}`}
                     value={row.actual_quantity}
                     onChange={(e) =>
                       setSettleRows((prev) =>
@@ -960,6 +941,8 @@ export default function GudangDashboard() {
                   <Input
                     type="number"
                     min={0}
+                    required
+                    aria-label={`Harga satuan aktual ${row.name}`}
                     value={row.actual_price}
                     onChange={(e) =>
                       setSettleRows((prev) =>
@@ -981,6 +964,11 @@ export default function GudangDashboard() {
                 className="h-9 bg-card text-sm"
               />
             </div>
+            {errorMessage ? (
+              <p role="alert" className="text-xs text-destructive">
+                {errorMessage}
+              </p>
+            ) : null}
             <DialogFooter>
               <Button
                 type="button"

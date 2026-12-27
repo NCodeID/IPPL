@@ -6,6 +6,7 @@ import RefreshCw from 'lucide-react/icons/refresh-cw'
 import { KasirHistoryTab } from '@/components/kasir/KasirHistoryTab'
 import { ReceiptModal } from '@/components/kasir/ReceiptModal'
 import { PageHeader } from '@/components/PageHeader'
+import { PeriodFilter } from '@/components/PeriodFilter'
 import { Skeleton } from '@/components/Skeleton'
 import { StatusBadge } from '@/components/StatusBadge'
 import { WorkspaceTabs } from '@/components/WorkspaceTabs'
@@ -26,12 +27,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { useAuth } from '@/contexts/AuthContext'
+import { getUserRole } from '@/lib/rbac'
 import { useUrlTab, type WorkspaceTabItem } from '@/hooks/useUrlTab'
-import {
-  createCashTransaction,
-  fetchCashCategories,
-  type CashCategoryItem,
-} from '@/lib/adminApi'
+import { createCashTransaction, fetchCashCategories, type CashCategoryItem } from '@/lib/adminApi'
 import {
   fetchFinanceSummary,
   fetchFinanceTransactions,
@@ -44,7 +43,7 @@ import {
   formatRupiah,
   formatShortDateTime,
   getPeriodRange,
-  type DashboardPeriod,
+  type ReportPeriod,
 } from '@/lib/format'
 import { extractApiErrorMessage } from '@/lib/kasirApi'
 
@@ -53,21 +52,18 @@ const FINANCE_TABS: readonly WorkspaceTabItem[] = [
   { id: 'payments', label: 'Riwayat pembayaran' },
 ]
 
-const PERIOD_OPTIONS: readonly { id: DashboardPeriod; label: string }[] = [
-  { id: 'today', label: 'Hari ini' },
-  { id: '7days', label: '7 hari' },
-  { id: 'this_month', label: 'Bulan ini' },
-]
-
 type DirectionFilter = 'all' | 'in' | 'out'
 
 const alertIcon = <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
 
 export default function FinancePage() {
   const [activeTab, setActiveTab] = useUrlTab(FINANCE_TABS)
-  const [period, setPeriod] = useState<DashboardPeriod>('this_month')
+  const [period, setPeriod] = useState<ReportPeriod>({ period: 'this_month' })
   const [direction, setDirection] = useState<DirectionFilter>('all')
   const [refreshTick, setRefreshTick] = useState(0)
+  // Mencatat kas hanya Akuntan (UC-19); Admin hanya melihat.
+  const { user } = useAuth()
+  const canRecordCash = getUserRole(user) === 'akuntan'
 
   const [cashLoading, setCashLoading] = useState(true)
   const [paymentsLoading, setPaymentsLoading] = useState(false)
@@ -82,6 +78,7 @@ export default function FinancePage() {
   const [cashCatId, setCashCatId] = useState<number | ''>('')
   const [cashAmount, setCashAmount] = useState('')
   const [cashDesc, setCashDesc] = useState('')
+  const [cashDate, setCashDate] = useState('')
   const [cashSaving, setCashSaving] = useState(false)
   const [cashNotice, setCashNotice] = useState<string | null>(null)
 
@@ -117,11 +114,16 @@ export default function FinancePage() {
         cash_category_id: Number(cashCatId),
         amount: amountNum,
         description: cashDesc.trim(),
+        // Kosong berarti waktu penyimpanan.
+        ...(cashDate
+          ? { transacted_at: `${cashDate}T${new Date().toTimeString().slice(0, 8)}` }
+          : {}),
       })
       setCashNotice(res.message)
       toast.success(res.message)
       setCashAmount('')
       setCashDesc('')
+      setCashDate('')
       setCashModalOpen(false)
       triggerRefresh()
     } catch (err) {
@@ -136,7 +138,10 @@ export default function FinancePage() {
   useEffect(() => {
     if (activeTab !== 'cash') return
     const controller = new AbortController()
-    const { dateFrom, dateTo } = getPeriodRange(period)
+    const { dateFrom, dateTo } =
+      period.period === 'custom'
+        ? { dateFrom: period.start_date, dateTo: period.end_date }
+        : getPeriodRange(period.period)
     setCashLoading(true)
     setErrorMessage(null)
 
@@ -180,39 +185,18 @@ export default function FinancePage() {
           <>
             {activeTab === 'cash' ? (
               <>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => void openCashModal()}
-                  className="h-8 cursor-pointer gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
-                >
-                  <Plus className="size-3.5" aria-hidden="true" />
-                  <span>Catat Transaksi</span>
-                </Button>
-                <div
-                  role="group"
-                  aria-label="Filter periode keuangan"
-                  className="inline-flex items-center rounded-lg border border-border bg-card p-1"
-                >
-                  {PERIOD_OPTIONS.map((option) => {
-                    const active = option.id === period
-                    return (
-                      <button
-                        key={option.id}
-                        type="button"
-                        onClick={() => setPeriod(option.id)}
-                        aria-pressed={active}
-                        className={
-                          active
-                            ? 'cursor-pointer rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground transition-colors'
-                            : 'cursor-pointer rounded-md px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground'
-                        }
-                      >
-                        {option.label}
-                      </button>
-                    )
-                  })}
-                </div>
+                {canRecordCash ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => void openCashModal()}
+                    className="h-8 cursor-pointer gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
+                  >
+                    <Plus className="size-3.5" aria-hidden="true" />
+                    <span>Catat Transaksi</span>
+                  </Button>
+                ) : null}
+                <PeriodFilter label="Filter periode keuangan" value={period} onChange={setPeriod} />
               </>
             ) : null}
             <Button
@@ -246,12 +230,7 @@ export default function FinancePage() {
       ) : null}
 
       {activeTab === 'cash' ? (
-        <div
-          role="tabpanel"
-          id="tabpanel-cash"
-          aria-labelledby="tab-cash"
-          className="space-y-5"
-        >
+        <div role="tabpanel" id="tabpanel-cash" aria-labelledby="tab-cash" className="space-y-5">
           {errorMessage ? (
             <div
               role="alert"
@@ -316,7 +295,9 @@ export default function FinancePage() {
               )}
               <p className="mt-1.5 text-xs text-ink-muted">
                 Status:{' '}
-                {summary?.net.status === 'PROVISIONAL' ? 'Provisional (QRIS fee pending)' : 'Tercatat'}
+                {summary?.net.status === 'PROVISIONAL'
+                  ? 'Provisional (QRIS fee pending)'
+                  : 'Tercatat'}
               </p>
             </div>
 
@@ -387,6 +368,7 @@ export default function FinancePage() {
                     <tr>
                       <th className="px-5 py-2.5">Kategori</th>
                       <th className="px-4 py-2.5">Tipe</th>
+                      <th className="px-4 py-2.5">Keterangan</th>
                       <th className="px-4 py-2.5">Referensi</th>
                       <th className="px-4 py-2.5 text-right">Nominal</th>
                       <th className="px-5 py-2.5 text-right">Waktu</th>
@@ -405,6 +387,9 @@ export default function FinancePage() {
                               variant={isIncome ? 'success' : 'error'}
                               label={isIncome ? 'Masuk' : 'Keluar'}
                             />
+                          </td>
+                          <td className="px-4 py-3 text-xs text-muted-foreground">
+                            {tx.description ?? '—'}
                           </td>
                           <td className="px-4 py-3 text-xs tabular-nums text-muted-foreground">
                             {tx.payment?.reference ?? tx.link_kind ?? '—'}
@@ -496,7 +481,24 @@ export default function FinancePage() {
                   className="h-9 bg-card text-sm"
                 />
               </div>
+              <div className="space-y-1">
+                <Label htmlFor="cash-date" className="text-xs">
+                  Tanggal (kosongkan untuk hari ini)
+                </Label>
+                <Input
+                  id="cash-date"
+                  type="date"
+                  value={cashDate}
+                  onChange={(e) => setCashDate(e.target.value)}
+                  className="h-9 bg-card text-sm"
+                />
+              </div>
             </div>
+            {errorMessage ? (
+              <p role="alert" className="text-xs text-destructive">
+                {errorMessage}
+              </p>
+            ) : null}
             <DialogFooter>
               <Button
                 type="button"

@@ -1,5 +1,6 @@
+import type { PrStatus } from '@/lib/prStatus'
 import type { PaginationMeta, TableItem } from '@/lib/dashboardApi'
-import type { DashboardPeriod } from '@/lib/format'
+import type { ReportPeriod } from '@/lib/format'
 import { http } from '@/lib/http'
 
 export interface SalesReportDetailItem {
@@ -86,7 +87,8 @@ export interface PurchaseRequestDetailItem {
 export interface PurchaseRequestDetail {
   id: number
   request_number: string
-  status: 'pending' | 'approved' | 'rejected'
+  status: PrStatus
+  revision_requested: boolean
   note: string | null
   requester: { id: number; name: string; role: string | null } | null
   approver: { id: number; name: string; role: string | null } | null
@@ -122,7 +124,7 @@ export async function fetchSalesReportDetail(
 
 export async function fetchBestSellerDetail(
   productId: number,
-  params: { period?: DashboardPeriod },
+  params: ReportPeriod,
   signal?: AbortSignal,
 ): Promise<BestSellerDetail> {
   const { data } = await http.get<{ data: BestSellerDetail }>(`/api/best-sellers/${productId}`, {
@@ -179,6 +181,7 @@ export interface SettlementListItem {
   request_number: string
   requester: { id: number; name: string; role: string | null } | null
   status: 'pending_settlement' | 'completed'
+  revision_requested: boolean
   estimated_total: number
   actual_total: number
   difference: number
@@ -197,6 +200,7 @@ export interface SettlementDetail {
   id: number
   request_number: string
   status: 'pending_settlement' | 'completed'
+  revision_requested: boolean
   note: string | null
   requester: { id: number; name: string; role: string | null } | null
   approver: { id: number; name: string; role: string | null } | null
@@ -366,7 +370,13 @@ export interface ManagedUser {
 }
 
 export async function fetchUsers(
-  params: { search?: string; role_id?: number; is_active?: boolean; page?: number; per_page?: number },
+  params: {
+    search?: string
+    role_id?: number
+    is_active?: boolean
+    page?: number
+    per_page?: number
+  },
   signal?: AbortSignal,
 ): Promise<PaginatedLaravelResponse<ManagedUser>> {
   const { data } = await http.get<PaginatedLaravelResponse<ManagedUser>>('/api/users', {
@@ -389,15 +399,6 @@ export async function updateUser(
 ): Promise<ManagedUser> {
   const { data } = await http.put<{ data: ManagedUser }>(`/api/users/${userId}`, payload)
   return data.data
-}
-
-export async function deleteUser(
-  userId: number,
-): Promise<{ message: string; deactivated: boolean }> {
-  const { data } = await http.delete<{ message: string; deactivated: boolean }>(
-    `/api/users/${userId}`,
-  )
-  return data
 }
 
 // --- Permissions CRUD ---
@@ -446,7 +447,10 @@ export async function updateCategory(
   categoryId: number,
   payload: { name?: string; is_active?: boolean },
 ): Promise<ManagedCategory> {
-  const { data } = await http.put<{ data: ManagedCategory }>(`/api/categories/${categoryId}`, payload)
+  const { data } = await http.put<{ data: ManagedCategory }>(
+    `/api/categories/${categoryId}`,
+    payload,
+  )
   return data.data
 }
 
@@ -476,6 +480,24 @@ export interface IngredientItem {
 export async function fetchUnits(signal?: AbortSignal): Promise<UnitItem[]> {
   const { data } = await http.get<{ data: UnitItem[] }>('/api/units', { signal })
   return data.data
+}
+
+export async function createUnit(payload: { code: string; name: string }) {
+  const { data } = await http.post<{ message: string; data: UnitItem }>('/api/units', payload)
+  return data
+}
+
+export async function updateUnit(unitId: number, payload: { code: string; name: string }) {
+  const { data } = await http.put<{ message: string; data: UnitItem }>(
+    `/api/units/${unitId}`,
+    payload,
+  )
+  return data
+}
+
+export async function deleteUnit(unitId: number) {
+  const { data } = await http.delete<{ message: string }>(`/api/units/${unitId}`)
+  return data
 }
 
 export async function fetchIngredients(

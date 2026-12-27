@@ -15,6 +15,7 @@ import {
   markKitchenOrderReady,
   type KitchenOrderTicket,
 } from '@/lib/dashboardApi'
+import { extractApiErrorMessage } from '@/lib/kasirApi'
 
 const alertIcon = <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
 const clockIcon = <Clock className="size-3.5 shrink-0" aria-hidden="true" />
@@ -169,8 +170,11 @@ export default function DapurDashboard() {
       await acceptKitchenOrder(ticket.id)
       toast.success(`Pesanan ${shortOrderCode(ticket.order_number)} mulai dimasak.`)
       triggerRefresh()
-    } catch {
-      const msg = 'Gagal menerima pesanan. Muat ulang antrean lalu coba lagi.'
+    } catch (err) {
+      const msg = extractApiErrorMessage(
+        err,
+        'Gagal menerima pesanan. Muat ulang antrean lalu coba lagi.',
+      )
       setErrorMessage(msg)
       toast.error(msg)
     } finally {
@@ -192,8 +196,11 @@ export default function DapurDashboard() {
       })
       toast.success(`Pesanan ${shortOrderCode(ticket.order_number)} siap disajikan.`)
       triggerRefresh()
-    } catch {
-      const msg = 'Gagal menandai pesanan siap. Muat ulang antrean lalu coba lagi.'
+    } catch (err) {
+      const msg = extractApiErrorMessage(
+        err,
+        'Gagal menandai pesanan siap. Muat ulang antrean lalu coba lagi.',
+      )
       setErrorMessage(msg)
       toast.error(msg)
     } finally {

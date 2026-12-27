@@ -28,8 +28,8 @@ export const APP_ROUTES: readonly AppRouteConfig[] = [
   },
   {
     path: '/orders',
-    label: 'Pesanan & Checkout',
-    subtitle: 'Monitor antrean pesanan aktif dan transaksi checkout kasir.',
+    label: 'Pesanan & Meja',
+    subtitle: 'Monitor antrean pesanan aktif dan kelola meja.',
     iconKey: 'orders',
     access: { roles: ['admin'], permissions: ['manage_orders', 'manage_payments'] },
   },

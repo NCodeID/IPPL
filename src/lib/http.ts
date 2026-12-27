@@ -33,8 +33,8 @@ http.interceptors.request.use((config) => {
   return config
 })
 
-// On an expired/invalid session (401) or CSRF token (419) outside the auth
-// bootstrap endpoints, notify the app so it can return to the login screen.
+// On an expired/invalid session (401), CSRF token (419), or a deactivated account
+// (403) outside the auth bootstrap endpoints, return to the login screen.
 http.interceptors.response.use(
   (response) => response,
   (error) => {
@@ -42,7 +42,9 @@ http.interceptors.response.use(
       const status = error.response?.status
       const url = error.config?.url ?? ''
       const isAuthEndpoint = AUTH_ENDPOINTS.some((path) => url.includes(path))
-      if ((status === 401 || status === 419) && !isAuthEndpoint) {
+      const deactivated =
+        status === 403 && error.response?.data?.message === 'Akun tidak dapat dipakai.'
+      if ((status === 401 || status === 419 || deactivated) && !isAuthEndpoint) {
         unauthorizedHandler?.()
       }
     }

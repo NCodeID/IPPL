@@ -39,7 +39,9 @@ interface KasirCheckoutTabProps {
 }
 
 const alertIcon = <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
-const checkIcon = <CheckCircle2 className="size-4 shrink-0 text-status-success" aria-hidden="true" />
+const checkIcon = (
+  <CheckCircle2 className="size-4 shrink-0 text-status-success" aria-hidden="true" />
+)
 const externalLinkIcon = <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
 
 const CASH_PRESETS = [50_000, 100_000, 200_000]
@@ -67,7 +69,7 @@ export function KasirCheckoutTab({
   const [submitting, setSubmitting] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
 
-  const [cashSuccess, setCashSuccess] = useState<CashPaymentResult | null>(null)
+  const [paid, setPaid] = useState<CashPaymentResult | QrisPaymentResult | null>(null)
   const [qrisSession, setQrisSession] = useState<QrisPaymentResult | null>(null)
   const [reconciling, setReconciling] = useState(false)
 
@@ -123,21 +125,24 @@ export function KasirCheckoutTab({
     [checkout, selectedOrderId],
   )
 
+  const selectedId = selectedOrder?.id
+  const selectedTotal = selectedOrder?.bill_preview.total
+
   useEffect(() => {
     setActionError(null)
     setQrisSession(null)
 
-    if (!selectedOrder) {
+    if (selectedId === undefined) {
       setOrderDetail(null)
       setTenderInput('')
       return
     }
 
-    setTenderInput(String(selectedOrder.bill_preview.total))
+    setTenderInput(String(selectedTotal))
 
     const controller = new AbortController()
     setDetailLoading(true)
-    fetchOrderDetail(selectedOrder.id, controller.signal)
+    fetchOrderDetail(selectedId, controller.signal)
       .then((detail) => {
         if (!controller.signal.aborted) setOrderDetail(detail)
       })
@@ -149,7 +154,7 @@ export function KasirCheckoutTab({
       })
 
     return () => controller.abort()
-  }, [selectedOrder])
+  }, [selectedId, selectedTotal])
 
   useEffect(() => {
     if (!qrisSession || qrisSession.payment.status !== 'pending') return
@@ -163,8 +168,7 @@ export function KasirCheckoutTab({
         .then((result) => {
           if (controller.signal.aborted) return
           if (result.payment.status === 'success') {
-            setQrisSession(result)
-            setActionError(null)
+            setPaid(result)
             reloadCheckout()
           } else if (result.payment.status === 'expired') {
             setQrisSession(result)
@@ -190,7 +194,7 @@ export function KasirCheckoutTab({
   const changeAmount = parsedTender - billTotal
 
   const handleSelectOrder = (orderId: number) => {
-    setCashSuccess(null)
+    setPaid(null)
     setSelectedOrderId(orderId)
   }
 
@@ -205,7 +209,7 @@ export function KasirCheckoutTab({
     setActionError(null)
     try {
       const result = await payOrderCash(selectedOrder.id, parsedTender)
-      setCashSuccess(result)
+      setPaid(result)
       setQrisSession(null)
       reloadCheckout()
     } catch (err) {
@@ -223,6 +227,7 @@ export function KasirCheckoutTab({
       const result = await initiateOrderQris(selectedOrder.id)
       setQrisSession(result)
       if (result.payment.status === 'success') {
+        setPaid(result)
         reloadCheckout()
       }
     } catch (err) {
@@ -240,6 +245,7 @@ export function KasirCheckoutTab({
       const result = await reconcileOrderQris(qrisSession.order.id, qrisSession.payment.id)
       setQrisSession(result)
       if (result.payment.status === 'success') {
+        setPaid(result)
         reloadCheckout()
       } else if (result.payment.status === 'expired') {
         setActionError('Sesi QRIS telah kedaluwarsa. Mulai pembayaran QRIS baru.')
@@ -287,21 +293,26 @@ export function KasirCheckoutTab({
         </div>
       ) : null}
 
-      {cashSuccess ? (
+      {paid ? (
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-status-success/30 bg-status-success-bg px-5 py-4">
           <div className="flex items-start gap-3">
             {checkIcon}
             <div>
               <p className="text-sm font-semibold text-foreground">
-                Pembayaran Tunai Berhasil — {cashSuccess.order.order_number}
+                Pembayaran {paid.payment.method === 'cash' ? 'Tunai' : 'QRIS'} Berhasil —{' '}
+                {paid.order.order_number}
               </p>
               <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-                Ref: {cashSuccess.payment.reference} • Total{' '}
-                {formatRupiah(cashSuccess.payment.amount)} • Diterima{' '}
-                {formatRupiah(cashSuccess.payment.tendered_amount)} • Kembalian{' '}
-                <strong className="text-status-success">
-                  {formatRupiah(cashSuccess.payment.change_amount)}
-                </strong>
+                Ref: {paid.payment.reference} • Total {formatRupiah(paid.payment.amount)}
+                {'tendered_amount' in paid.payment ? (
+                  <>
+                    {' '}
+                    • Diterima {formatRupiah(paid.payment.tendered_amount)} • Kembalian{' '}
+                    <strong className="text-status-success">
+                      {formatRupiah(paid.payment.change_amount)}
+                    </strong>
+                  </>
+                ) : null}
               </p>
             </div>
           </div>
@@ -309,7 +320,7 @@ export function KasirCheckoutTab({
             <Button
               type="button"
               size="sm"
-              onClick={() => onOpenReceipt(cashSuccess.payment.id)}
+              onClick={() => onOpenReceipt(paid.payment.id)}
               className="h-8 cursor-pointer rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-brand-hover"
             >
               Lihat &amp; Cetak Struk
@@ -318,7 +329,7 @@ export function KasirCheckoutTab({
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setCashSuccess(null)}
+              onClick={() => setPaid(null)}
               className="h-8 cursor-pointer rounded-md border-border bg-card px-3 text-xs font-medium text-foreground"
             >
               Tutup

@@ -6,10 +6,12 @@ import { toast } from 'sonner'
 import AlertTriangle from 'lucide-react/icons/alert-triangle'
 import CheckCircle2 from 'lucide-react/icons/check-circle-2'
 import Info from 'lucide-react/icons/info'
+import Pencil from 'lucide-react/icons/pencil'
 import Plus from 'lucide-react/icons/plus'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
 import Trash2 from 'lucide-react/icons/trash-2'
 import X from 'lucide-react/icons/x'
+import { EditDialog } from '@/components/EditDialog'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/Skeleton'
 import { StatusBadge } from '@/components/StatusBadge'
@@ -42,13 +44,13 @@ import {
   createRole,
   deletePermission,
   deleteRole,
-  deleteUser,
   fetchPermissionDetail,
   fetchPermissions,
   fetchRoles,
   fetchUsers,
   registerUser,
   updateRole,
+  updatePermission,
   updateUser,
   type ManagedUser,
   type RbacPermission,
@@ -83,7 +85,11 @@ const CORE_PERMISSIONS = new Set([
 
 const registerSchema = z
   .object({
-    name: z.string().trim().min(2, 'Nama minimal 2 karakter').max(255, 'Nama maksimal 255 karakter'),
+    name: z
+      .string()
+      .trim()
+      .min(2, 'Nama minimal 2 karakter')
+      .max(255, 'Nama maksimal 255 karakter'),
     email: z.string().trim().email('Format email tidak valid'),
     password: z.string().min(8, 'Kata sandi minimal 8 karakter'),
     password_confirmation: z.string().min(8, 'Konfirmasi kata sandi minimal 8 karakter'),
@@ -97,7 +103,9 @@ const registerSchema = z
 type RegisterFormValues = z.infer<typeof registerSchema>
 
 const alertIcon = <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
-const checkIcon = <CheckCircle2 className="size-4 shrink-0 text-status-success" aria-hidden="true" />
+const checkIcon = (
+  <CheckCircle2 className="size-4 shrink-0 text-status-success" aria-hidden="true" />
+)
 const plusIcon = <Plus className="size-3.5" aria-hidden="true" />
 const trashIcon = <Trash2 className="size-3.5" aria-hidden="true" />
 
@@ -140,10 +148,13 @@ export default function UsersPage() {
   const [deletingPermId, setDeletingPermId] = useState<number | null>(null)
 
   const [confirmDelete, setConfirmDelete] = useState<{
-    kind: 'user' | 'permission'
+    kind: 'permission' | 'role' | 'user'
     id: number
     name: string
   } | null>(null)
+
+  const [editingUser, setEditingUser] = useState<ManagedUser | null>(null)
+  const [editingPerm, setEditingPerm] = useState<RbacPermission | null>(null)
 
   const {
     register,
@@ -296,22 +307,6 @@ export default function UsersPage() {
       )
     } catch (err) {
       toast.error(extractApiErrorMessage(err, 'Gagal mengubah status akun.'))
-    } finally {
-      setBusyUserId(null)
-    }
-  }
-
-  const handleDeleteUser = async (targetUser: ManagedUser) => {
-    if (busyUserId !== null) return
-    setBusyUserId(targetUser.id)
-    setRegisterError(null)
-    setRegisterNotice(null)
-    try {
-      const res = await deleteUser(targetUser.id)
-      setRegisterNotice(res.message)
-      triggerRefresh()
-    } catch (err) {
-      setRegisterError(extractApiErrorMessage(err, 'Gagal menghapus pengguna.'))
     } finally {
       setBusyUserId(null)
     }
@@ -680,27 +675,29 @@ export default function UsersPage() {
                           </SelectContent>
                         </Select>
                         <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => setEditingUser(u)}
+                            aria-label={`Ubah data ${u.name}`}
+                            className="inline-flex size-7 cursor-pointer items-center justify-center rounded border border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground"
+                          >
+                            <Pencil className="size-3.5" aria-hidden="true" />
+                          </button>
                           <Button
                             type="button"
                             variant="outline"
                             size="sm"
                             disabled={isBusy || isSelf}
-                            onClick={() => void handleToggleUserActive(u)}
+                            onClick={() =>
+                              u.is_active
+                                ? setConfirmDelete({ kind: 'user', id: u.id, name: u.name })
+                                : void handleToggleUserActive(u)
+                            }
                             className="h-7 cursor-pointer rounded px-2 text-[11px]"
                           >
                             {u.is_active ? 'Nonaktifkan' : 'Aktifkan'}
                           </Button>
-                          <button
-                            type="button"
-                            disabled={isBusy || isSelf}
-                            onClick={() =>
-                              setConfirmDelete({ kind: 'user', id: u.id, name: u.name })
-                            }
-                            aria-label={`Hapus pengguna ${u.name}`}
-                            className="inline-flex size-7 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-status-error-bg hover:text-destructive disabled:opacity-40"
-                          >
-                            {trashIcon}
-                          </button>
                         </div>
                       </div>
                     </li>
@@ -713,12 +710,7 @@ export default function UsersPage() {
       ) : null}
 
       {activeTab === 'roles' ? (
-        <div
-          role="tabpanel"
-          id="tabpanel-roles"
-          aria-labelledby="tab-roles"
-          className="space-y-4"
-        >
+        <div role="tabpanel" id="tabpanel-roles" aria-labelledby="tab-roles" className="space-y-4">
           {roleNotice ? (
             <div className="flex items-center justify-between gap-3 rounded-lg border border-status-success/30 bg-status-success-bg px-4 py-3 text-xs font-medium text-foreground">
               <div className="flex items-center gap-2">
@@ -815,7 +807,9 @@ export default function UsersPage() {
                           <button
                             type="button"
                             disabled={deletingRoleId === role.id}
-                            onClick={() => void handleDeleteRole(role)}
+                            onClick={() =>
+                              setConfirmDelete({ kind: 'role', id: role.id, name: role.name })
+                            }
                             aria-label={`Hapus role ${role.name}`}
                             className="inline-flex size-7 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-status-error-bg hover:text-destructive disabled:opacity-50"
                           >
@@ -929,6 +923,14 @@ export default function UsersPage() {
                               >
                                 <Info className="size-3.5" aria-hidden="true" />
                               </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingPerm(perm)}
+                                aria-label={`Ubah permission ${perm.name}`}
+                                className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground"
+                              >
+                                <Pencil className="size-3.5" aria-hidden="true" />
+                              </button>
                               {!CORE_PERMISSIONS.has(perm.name) ? (
                                 <button
                                   type="button"
@@ -1022,6 +1024,60 @@ export default function UsersPage() {
         </div>
       ) : null}
 
+      {editingUser ? (
+        <EditDialog
+          title="Ubah Data User"
+          onClose={() => setEditingUser(null)}
+          fields={[
+            { key: 'name', label: 'Nama', value: editingUser.name, required: true },
+            {
+              key: 'email',
+              label: 'Email',
+              value: editingUser.email,
+              type: 'email',
+              required: true,
+            },
+          ]}
+          onSave={async (values) => {
+            const updated = await updateUser(editingUser.id, {
+              name: String(values.name).trim(),
+              email: String(values.email).trim(),
+            })
+            setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)))
+            return `Data ${updated.name} berhasil diperbarui.`
+          }}
+        />
+      ) : null}
+
+      {editingPerm ? (
+        <EditDialog
+          title="Ubah Hak Akses"
+          onClose={() => setEditingPerm(null)}
+          fields={[
+            {
+              key: 'name',
+              label: 'Nama',
+              value: editingPerm.name,
+              required: true,
+              disabled: CORE_PERMISSIONS.has(editingPerm.name),
+              hint: CORE_PERMISSIONS.has(editingPerm.name)
+                ? 'Nama hak akses inti sistem tidak bisa diganti.'
+                : undefined,
+            },
+            { key: 'description', label: 'Keterangan', value: editingPerm.description ?? '' },
+          ]}
+          onSave={async (values) => {
+            await updatePermission(editingPerm.id, {
+              name: String(values.name).trim(),
+              description: String(values.description).trim() || null,
+            })
+            setInspectedPerm(null)
+            triggerRefresh()
+            return 'Hak akses berhasil diperbarui.'
+          }}
+        />
+      ) : null}
+
       <AlertDialog
         open={confirmDelete !== null}
         onOpenChange={(open) => {
@@ -1030,10 +1086,21 @@ export default function UsersPage() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Konfirmasi penghapusan</AlertDialogTitle>
+            <AlertDialogTitle>
+              {confirmDelete?.kind === 'user' ? 'Nonaktifkan akun?' : 'Konfirmasi penghapusan'}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              Yakin ingin menghapus <strong>{confirmDelete?.name}</strong>? Tindakan ini tidak dapat
-              dibatalkan.
+              {confirmDelete?.kind === 'user' ? (
+                <>
+                  <strong>{confirmDelete.name}</strong> tidak bisa login sampai akunnya diaktifkan
+                  kembali.
+                </>
+              ) : (
+                <>
+                  Yakin ingin menghapus <strong>{confirmDelete?.name}</strong>? Tindakan ini tidak
+                  dapat dibatalkan.
+                </>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1042,17 +1109,20 @@ export default function UsersPage() {
               variant="destructive"
               onClick={() => {
                 if (!confirmDelete) return
-                if (confirmDelete.kind === 'user') {
-                  const target = users.find((u) => u.id === confirmDelete.id)
-                  if (target) void handleDeleteUser(target)
-                } else if (confirmDelete.kind === 'permission') {
+                if (confirmDelete.kind === 'permission') {
                   const target = permissions.find((p) => p.id === confirmDelete.id)
                   if (target) void handleDeletePermission(target)
+                } else if (confirmDelete.kind === 'role') {
+                  const target = roles.find((r) => r.id === confirmDelete.id)
+                  if (target) void handleDeleteRole(target)
+                } else {
+                  const target = users.find((u) => u.id === confirmDelete.id)
+                  if (target) void handleToggleUserActive(target)
                 }
                 setConfirmDelete(null)
               }}
             >
-              Hapus
+              {confirmDelete?.kind === 'user' ? 'Nonaktifkan' : 'Hapus'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

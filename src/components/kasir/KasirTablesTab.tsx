@@ -5,6 +5,8 @@ import { StatusBadge, type StatusBadgeVariant } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { fetchTables, isRequestCanceled, type TableItem } from '@/lib/dashboardApi'
 import { extractApiErrorMessage, fetchTablesSummary, type TablesSummary } from '@/lib/kasirApi'
+import { matchesSearch } from '@/lib/search'
+import { Input } from '@/components/ui/input'
 
 interface KasirTablesTabProps {
   refreshTick: number
@@ -42,6 +44,7 @@ export function KasirTablesTab({
   onLoadingChange,
 }: KasirTablesTabProps) {
   const [statusFilter, setStatusFilter] = useState<TableFilter>('all')
+  const [search, setSearch] = useState('')
   const [localReload, setLocalReload] = useState(0)
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -84,6 +87,10 @@ export function KasirTablesTab({
 
     return () => controller.abort()
   }, [statusFilter, refreshTick, localReload, onLoadingChange])
+
+  const visibleTables = tables.filter((table) =>
+    matchesSearch(search, `meja ${table.number}`, table.customer_name, table.order?.order_number),
+  )
 
   return (
     <section
@@ -135,6 +142,14 @@ export function KasirTablesTab({
           </div>
         </div>
 
+        <Input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Cari meja atau pelanggan..."
+          aria-label="Cari meja"
+          className="h-9 max-w-xs bg-card text-sm"
+        />
         <div
           role="group"
           aria-label="Filter status meja"
@@ -167,13 +182,13 @@ export function KasirTablesTab({
           <Skeleton className="h-28 w-full" />
           <Skeleton className="h-28 w-full" />
         </div>
-      ) : tables.length === 0 ? (
+      ) : visibleTables.length === 0 ? (
         <div className="rounded-lg border border-border bg-card p-8 text-center text-sm text-muted-foreground">
           Tidak ada meja yang sesuai dengan filter saat ini.
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {tables.map((table) => {
+          {visibleTables.map((table) => {
             const meta = TABLE_STATUS_META[table.status]
             return (
               <div
