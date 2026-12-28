@@ -5,6 +5,7 @@ import Minus from 'lucide-react/icons/minus'
 import Plus from 'lucide-react/icons/plus'
 import Search from 'lucide-react/icons/search'
 import Trash2 from 'lucide-react/icons/trash-2'
+import { MenuSuggestion } from '@/components/kasir/MenuSuggestion'
 import { Skeleton } from '@/components/Skeleton'
 import { StatusBadge } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
@@ -788,6 +789,12 @@ export function KasirNewOrderTab({
                     ))}
                   </ul>
                 )}
+                {cart.length > 0 ? (
+                  <MenuSuggestion
+                    productIds={cart.map((item) => item.product.id)}
+                    onAdd={addToCart}
+                  />
+                ) : null}
               </div>
 
               <dl className="space-y-1 border-t border-border pt-3 text-xs">

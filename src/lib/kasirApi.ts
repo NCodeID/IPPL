@@ -230,6 +230,28 @@ export async function fetchCategories(signal?: AbortSignal): Promise<CatalogCate
   return data.data
 }
 
+export interface MenuRecommendation {
+  product: CatalogProduct
+  basis: { id: number; name: string }
+  confidence: number
+  support: number
+  lift: number
+}
+
+export async function fetchMenuRecommendation(
+  productIds: number[],
+  signal?: AbortSignal,
+): Promise<MenuRecommendation | null> {
+  const { data } = await http.get<{ data: MenuRecommendation | null }>(
+    '/api/menu-recommendations',
+    {
+      params: { product_ids: productIds },
+      signal,
+    },
+  )
+  return data.data
+}
+
 export async function fetchProducts(
   params: { search?: string; category_id?: number; page?: number; per_page?: number },
   signal?: AbortSignal,
