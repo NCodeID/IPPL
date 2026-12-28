@@ -132,7 +132,7 @@ class ProductController extends Controller
 
         return response()->json([
             'data' => $products->getCollection()
-                ->map(fn (Product $product): array => $this->transformProduct($product))
+                ->map(fn (Product $product): array => $product->catalogData())
                 ->all(),
             'links' => [
                 'first' => $products->url(1),
@@ -151,80 +151,6 @@ class ProductController extends Controller
                 'total' => $products->total(),
             ],
         ]);
-    }
-
-    private function transformProduct(Product $product): array
-    {
-        $evaluation = $this->evaluateOrderability($product);
-
-        return [
-            'id' => $product->id,
-            'name' => $product->name,
-            'description' => $product->description,
-            'price' => $product->price,
-            'image_url' => $product->image_url,
-            'category' => [
-                'id' => $product->category?->id,
-                'name' => $product->category?->name,
-            ],
-            'is_available' => $product->is_available,
-            'is_orderable' => $evaluation['is_orderable'],
-            'unavailable_reason' => $evaluation['unavailable_reason'],
-        ];
-    }
-
-    private function evaluateOrderability(Product $product, int $quantity = 1): array
-    {
-        if (! $product->is_active) {
-            return $this->unavailable('product_inactive');
-        }
-
-        if (! $product->category || ! $product->category->is_active) {
-            return $this->unavailable('category_inactive');
-        }
-
-        if (! $product->is_available) {
-            return $this->unavailable('not_available');
-        }
-
-        $recipes = $product->recipes;
-
-        if ($recipes->isEmpty()) {
-            return $this->unavailable('recipe_missing');
-        }
-
-        foreach ($recipes as $recipe) {
-            if (! $recipe->ingredient || bccomp((string) $recipe->quantity_required, '0', 2) <= 0) {
-                return $this->unavailable('recipe_invalid');
-            }
-        }
-
-        foreach ($recipes as $recipe) {
-            if (! $recipe->ingredient->is_active) {
-                return $this->unavailable('ingredient_inactive');
-            }
-        }
-
-        foreach ($recipes as $recipe) {
-            $required = bcmul((string) $recipe->quantity_required, (string) $quantity, 2);
-
-            if (bccomp($required, (string) $recipe->ingredient->stock, 2) > 0) {
-                return $this->unavailable('insufficient_stock');
-            }
-        }
-
-        return [
-            'is_orderable' => true,
-            'unavailable_reason' => null,
-        ];
-    }
-
-    private function unavailable(string $reason): array
-    {
-        return [
-            'is_orderable' => false,
-            'unavailable_reason' => $reason,
-        ];
     }
 
     public function show(Product $product): JsonResponse

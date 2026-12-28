@@ -13,6 +13,7 @@ use App\Http\Controllers\Catalog\IngredientController;
 use App\Http\Controllers\Catalog\ProductController;
 use App\Http\Controllers\Catalog\UnitController;
 use App\Http\Controllers\Orders\KitchenOrderController;
+use App\Http\Controllers\Orders\MenuRecommendationController;
 use App\Http\Controllers\Orders\OrderController;
 use App\Http\Controllers\Rbac\PermissionController;
 use App\Http\Controllers\Rbac\RoleController;
@@ -92,6 +93,9 @@ Route::get('/orders/{order}/payments/{payment}', [OrderController::class, 'showP
 Route::post('/orders/{order}/payments/{payment}/reconcile', [OrderController::class, 'reconcileQris'])
     ->whereNumber(['order', 'payment'])
     ->middleware(['auth:sanctum', 'active', 'role:kasir', 'permission:manage_orders', 'permission:manage_payments']);
+
+Route::get('/menu-recommendations', MenuRecommendationController::class)
+    ->middleware(['auth:sanctum', 'active', 'role:runner,kasir', 'permission:manage_orders']);
 
 Route::prefix('kitchen/orders')->middleware(['auth:sanctum', 'active', 'role:dapur', 'permission:manage_orders'])->group(function () {
     Route::get('/', [KitchenOrderController::class, 'index']);

@@ -17,7 +17,7 @@ beforeEach(function () {
 test('every active seeded product with a recipe can be ordered and decrements each ingredient by its recipe amount', function () {
     $runner = User::where('email', 'runner@pos.com')->firstOrFail();
     $products = Product::query()->where('is_active', true)->where('is_available', true)->has('recipes')->with('recipes')->get();
-    expect($products)->toHaveCount(6);
+    expect($products)->toHaveCount(18);
 
     foreach ($products as $product) {
         $before = Ingredient::pluck('stock', 'id')->all();
@@ -33,7 +33,7 @@ test('every active seeded product with a recipe can be ordered and decrements ea
             expect($after[$id])->toBe(bcsub($stock, $used[$id] ?? '0', 2), "{$product->name} ingredient {$id}");
         }
     }
-    expect(Order::count())->toBe(6);
+    expect(Order::count())->toBe(18);
 });
 
 test('seeded ingredients have plausible stock for at least twenty portions of every recipe using them', function () {

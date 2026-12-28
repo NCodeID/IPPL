@@ -23,6 +23,69 @@ class Product extends Model
         return $this->hasMany(ProductRecipe::class);
     }
 
+    /**
+     * Bisa dipesan atau tidak (satu porsi). Butuh relasi category dan recipes.ingredient.
+     *
+     * @return array{is_orderable: bool, unavailable_reason: ?string}
+     */
+    public function orderability(): array
+    {
+        $reason = $this->unavailableReason();
+
+        return ['is_orderable' => $reason === null, 'unavailable_reason' => $reason];
+    }
+
+    /** Bentuk menu yang dipakai daftar menu dan saran menu. */
+    public function catalogData(): array
+    {
+        return [
+            'id' => $this->id,
+            'name' => $this->name,
+            'description' => $this->description,
+            'price' => $this->price,
+            'image_url' => $this->image_url,
+            'category' => [
+                'id' => $this->category?->id,
+                'name' => $this->category?->name,
+            ],
+            'is_available' => $this->is_available,
+            ...$this->orderability(),
+        ];
+    }
+
+    private function unavailableReason(): ?string
+    {
+        if (! $this->is_active) {
+            return 'product_inactive';
+        }
+        if (! $this->category || ! $this->category->is_active) {
+            return 'category_inactive';
+        }
+        if (! $this->is_available) {
+            return 'not_available';
+        }
+        if ($this->recipes->isEmpty()) {
+            return 'recipe_missing';
+        }
+        foreach ($this->recipes as $recipe) {
+            if (! $recipe->ingredient || bccomp((string) $recipe->quantity_required, '0', 2) <= 0) {
+                return 'recipe_invalid';
+            }
+        }
+        foreach ($this->recipes as $recipe) {
+            if (! $recipe->ingredient->is_active) {
+                return 'ingredient_inactive';
+            }
+        }
+        foreach ($this->recipes as $recipe) {
+            if (bccomp((string) $recipe->quantity_required, (string) $recipe->ingredient->stock, 2) > 0) {
+                return 'insufficient_stock';
+            }
+        }
+
+        return null;
+    }
+
     protected function casts(): array
     {
         return [

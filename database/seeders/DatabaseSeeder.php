@@ -76,6 +76,7 @@ class DatabaseSeeder extends Seeder
         $categories = [
             ['name' => 'Main Course', 'is_active' => true],
             ['name' => 'Beverage', 'is_active' => true],
+            ['name' => 'Camilan', 'is_active' => true],
         ];
 
         foreach ($categories as $cat) {
@@ -84,6 +85,7 @@ class DatabaseSeeder extends Seeder
 
         $mainCourse = Category::where('name', 'Main Course')->first();
         $beverage = Category::where('name', 'Beverage')->first();
+        $camilan = Category::where('name', 'Camilan')->first();
 
         $products = [
             ['category_id' => $mainCourse->id, 'name' => 'Nasi Goreng', 'description' => 'Nasi goreng spesial', 'price' => 25000, 'is_available' => true, 'is_active' => true],
@@ -92,6 +94,18 @@ class DatabaseSeeder extends Seeder
             ['category_id' => $beverage->id, 'name' => 'Es Teh Manis', 'description' => 'Es teh manis segar', 'price' => 5000, 'is_available' => true, 'is_active' => true],
             ['category_id' => $beverage->id, 'name' => 'Es Jeruk', 'description' => 'Es jeruk peras', 'price' => 7000, 'is_available' => true, 'is_active' => true],
             ['category_id' => $beverage->id, 'name' => 'Kopi Hitam', 'description' => 'Kopi hitam panas', 'price' => 8000, 'is_available' => true, 'is_active' => true],
+            ['category_id' => $mainCourse->id, 'name' => 'Ayam Goreng', 'description' => 'Ayam goreng bumbu kuning', 'price' => 18000, 'is_available' => true, 'is_active' => true],
+            ['category_id' => $mainCourse->id, 'name' => 'Ayam Bakar', 'description' => 'Ayam bakar kecap', 'price' => 20000, 'is_available' => true, 'is_active' => true],
+            ['category_id' => $mainCourse->id, 'name' => 'Soto Ayam', 'description' => 'Soto ayam kuah bening', 'price' => 18000, 'is_available' => true, 'is_active' => true],
+            ['category_id' => $mainCourse->id, 'name' => 'Mie Kuah', 'description' => 'Mie kuah hangat', 'price' => 20000, 'is_available' => true, 'is_active' => true],
+            ['category_id' => $mainCourse->id, 'name' => 'Nasi Putih', 'description' => 'Nasi putih satu porsi', 'price' => 5000, 'is_available' => true, 'is_active' => true],
+            ['category_id' => $beverage->id, 'name' => 'Teh Hangat', 'description' => 'Teh manis hangat', 'price' => 4000, 'is_available' => true, 'is_active' => true],
+            ['category_id' => $beverage->id, 'name' => 'Jeruk Hangat', 'description' => 'Jeruk peras hangat', 'price' => 7000, 'is_available' => true, 'is_active' => true],
+            ['category_id' => $beverage->id, 'name' => 'Kopi Susu', 'description' => 'Kopi dengan susu kental manis', 'price' => 12000, 'is_available' => true, 'is_active' => true],
+            ['category_id' => $beverage->id, 'name' => 'Air Mineral', 'description' => 'Air mineral botol', 'price' => 4000, 'is_available' => true, 'is_active' => true],
+            ['category_id' => $camilan->id, 'name' => 'Kentang Goreng', 'description' => 'Kentang goreng renyah', 'price' => 12000, 'is_available' => true, 'is_active' => true],
+            ['category_id' => $camilan->id, 'name' => 'Pisang Goreng', 'description' => 'Pisang goreng isi dua', 'price' => 10000, 'is_available' => true, 'is_active' => true],
+            ['category_id' => $camilan->id, 'name' => 'Tahu Crispy', 'description' => 'Tahu goreng tepung', 'price' => 10000, 'is_available' => true, 'is_active' => true],
         ];
 
         foreach ($products as $prod) {
@@ -132,6 +146,13 @@ class DatabaseSeeder extends Seeder
             ['unit_id' => $butir->id, 'name' => 'Jeruk', 'unit_cost' => 3000, 'stock' => 100.00, 'is_active' => true],
             ['unit_id' => $gram->id, 'name' => 'Gula', 'unit_cost' => 14, 'stock' => 10000.00, 'is_active' => true],
             ['unit_id' => $pcs->id, 'name' => 'Teh Celup', 'unit_cost' => 500, 'stock' => 200.00, 'is_active' => true],
+            ['unit_id' => $gram->id, 'name' => 'Kecap Manis', 'unit_cost' => 30, 'stock' => 3000.00, 'is_active' => true],
+            ['unit_id' => $gram->id, 'name' => 'Susu Kental Manis', 'unit_cost' => 25, 'stock' => 3000.00, 'is_active' => true],
+            ['unit_id' => $pcs->id, 'name' => 'Air Mineral Botol', 'unit_cost' => 2500, 'stock' => 200.00, 'is_active' => true],
+            ['unit_id' => $kg->id, 'name' => 'Kentang', 'unit_cost' => 16000, 'stock' => 15.00, 'is_active' => true],
+            ['unit_id' => $pcs->id, 'name' => 'Pisang', 'unit_cost' => 1500, 'stock' => 150.00, 'is_active' => true],
+            ['unit_id' => $gram->id, 'name' => 'Tepung Terigu', 'unit_cost' => 12, 'stock' => 10000.00, 'is_active' => true],
+            ['unit_id' => $pcs->id, 'name' => 'Tahu', 'unit_cost' => 500, 'stock' => 300.00, 'is_active' => true],
         ];
 
         foreach ($ingredients as $ing) {
@@ -190,6 +211,29 @@ class DatabaseSeeder extends Seeder
             ['product_id' => $kopi->id, 'ingredient_id' => $kopiBubuk->id, 'quantity_required' => 15],
             ['product_id' => $kopi->id, 'ingredient_id' => $gula->id, 'quantity_required' => 10],
         ];
+
+        // Menu tambahan: nama menu => [nama bahan => takaran].
+        $additional = [
+            'Ayam Goreng' => ['Ayam' => 0.25, 'Minyak Goreng' => 0.10, 'Bawang Putih' => 10],
+            'Ayam Bakar' => ['Ayam' => 0.25, 'Kecap Manis' => 20, 'Bawang Merah' => 20, 'Bawang Putih' => 10],
+            'Soto Ayam' => ['Ayam' => 0.10, 'Telur' => 1, 'Bawang Merah' => 15, 'Bawang Putih' => 10],
+            'Mie Kuah' => ['Mie' => 0.20, 'Telur' => 1, 'Bawang Merah' => 15, 'Bawang Putih' => 10],
+            'Nasi Putih' => ['Beras' => 0.15],
+            'Teh Hangat' => ['Teh Celup' => 1, 'Gula' => 15],
+            'Jeruk Hangat' => ['Jeruk' => 0.50, 'Gula' => 15],
+            'Kopi Susu' => ['Kopi Bubuk' => 12, 'Susu Kental Manis' => 30, 'Gula' => 10],
+            'Air Mineral' => ['Air Mineral Botol' => 1],
+            'Kentang Goreng' => ['Kentang' => 0.15, 'Minyak Goreng' => 0.05],
+            'Pisang Goreng' => ['Pisang' => 2, 'Tepung Terigu' => 50, 'Minyak Goreng' => 0.05],
+            'Tahu Crispy' => ['Tahu' => 4, 'Tepung Terigu' => 30, 'Minyak Goreng' => 0.05],
+        ];
+        $productIds = Product::whereIn('name', array_keys($additional))->pluck('id', 'name');
+        $ingredientIds = Ingredient::pluck('id', 'name');
+        foreach ($additional as $product => $ingredients) {
+            foreach ($ingredients as $ingredient => $quantity) {
+                $recipes[] = ['product_id' => $productIds[$product], 'ingredient_id' => $ingredientIds[$ingredient], 'quantity_required' => $quantity];
+            }
+        }
 
         foreach ($recipes as $recipe) {
             ProductRecipe::firstOrCreate(
