@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
 import { KasirCheckoutTab } from '@/components/kasir/KasirCheckoutTab'
 import { KasirHistoryTab } from '@/components/kasir/KasirHistoryTab'
@@ -64,6 +64,17 @@ export default function KasirDashboard() {
   const handleOrderCreated = useCallback(() => {
     setRefreshTick((prev) => prev + 1)
   }, [])
+
+  // Silent 15-second sync for table status and takeaway order monitoring.
+  useEffect(() => {
+    if (activeTab !== 'tables' && activeTab !== 'orders') return
+    const timer = window.setInterval(() => {
+      if (document.hidden || detailOrderId !== null || receiptPaymentId !== null) return
+      triggerRefresh()
+    }, 15_000)
+
+    return () => window.clearInterval(timer)
+  }, [activeTab, detailOrderId, receiptPaymentId, triggerRefresh])
 
   return (
     <div className="lg:grid lg:grid-cols-[240px_1fr] lg:gap-6">

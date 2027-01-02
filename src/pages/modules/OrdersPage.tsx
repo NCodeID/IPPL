@@ -137,6 +137,17 @@ export default function OrdersPage() {
     return () => controller.abort()
   }, [activeTab, refreshTick])
 
+  // Silent 15-second sync for the order monitor while visible and no detail modal is open.
+  useEffect(() => {
+    if (activeTab !== 'monitor') return
+    const timer = window.setInterval(() => {
+      if (document.hidden || detailOrderId !== null) return
+      triggerRefresh()
+    }, 15_000)
+
+    return () => window.clearInterval(timer)
+  }, [activeTab, detailOrderId, triggerRefresh])
+
   const handleCreateTable = async (event: React.FormEvent) => {
     event.preventDefault()
     if (tableBusy) return
