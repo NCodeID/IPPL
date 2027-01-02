@@ -134,14 +134,14 @@ RestoNexa adalah sistem point of sale berbasis web untuk satu outlet restoran. E
 
 ---
 
-## Struktur Repo dan Cabang
+## Struktur Repo
 
-| Cabang / Path | Fungsi |
+| Path | Fungsi |
 | :--- | :--- |
-| `main` | Gambaran proyek (`README.md`), Preview aplikasi (`docs/previews/`), dan dokumentasi akademik (`docs/`) |
-| `feat/backend-v2` | REST API Laravel 13, migrasi, seeder, Midtrans QRIS, dan suite tes Pest |
-| `feat/frontend-v2` | SPA React 19 + TypeScript + Vite |
-| `dev.sh` | Skrip pembantu di root untuk menjalankan Laravel (`:8000`) dan Vite (`:5173`) bersamaan |
+| `README.md`, `docs/` | Gambaran proyek, Preview aplikasi (`docs/previews/`), dan dokumentasi akademik (`docs/`) |
+| `backend/` | REST API Laravel 13, migrasi, seeder, Midtrans QRIS, dan suite tes Pest (hasil merge `feat/backend-v2`) |
+| `frontend/` | SPA React 19 + TypeScript + Vite (hasil merge `feat/frontend-v2`) |
+| `dev.sh`, `dev.ps1`, `dev.mjs` | Skrip pembantu di root untuk menjalankan Laravel (`:8000`) dan Vite (`:5173`) bersamaan |
 
 ---
 
@@ -153,12 +153,20 @@ RestoNexa adalah sistem point of sale berbasis web untuk satu outlet restoran. E
 - **Node.js 22.22+ atau 24.15+** dan **npm**
 - **MySQL 8** yang berjalan di `127.0.0.1:3306`
 
-Jalankan backend dan frontend di dua terminal terpisah.
-
-### 1. Instalasi Backend (`feat/backend-v2`)
+Clone repositori sekali di mesin lokal:
 
 ```bash
-git clone -b feat/backend-v2 https://github.com/NCodeID/IPPL.git backend
+git clone https://github.com/NCodeID/IPPL.git restonexa
+cd restonexa
+```
+
+Jalankan backend dan frontend di dua terminal terpisah.
+
+### 1. Instalasi Backend
+
+Dari root repositori, masuk ke folder backend:
+
+```bash
 cd backend
 composer install
 cp .env.example .env
@@ -207,10 +215,11 @@ MIDTRANS_PAYMENT_METHOD_ID=2
 php artisan db:seed --class=DummyOrderSeeder
 ```
 
-### 2. Instalasi Frontend (`feat/frontend-v2`)
+### 2. Instalasi Frontend
+
+Buka terminal baru di root repositori, lalu masuk ke folder frontend:
 
 ```bash
-git clone -b feat/frontend-v2 https://github.com/NCodeID/IPPL.git frontend
 cd frontend
 npm install
 npm run dev -- --host localhost --port 5173

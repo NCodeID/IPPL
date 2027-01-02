@@ -1,0 +1,11 @@
+# File kerja lokal; dokumen resmi hanya disimpan di docs/
+*.docx
+*.doc
+~$*.docx
+!docs/**/*.docx
+
+# Pengaturan editor dan catatan perencanaan lokal
+.vscode/
+.idea/
+**/plan.md
+**/PLAN.md
