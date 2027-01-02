@@ -278,7 +278,7 @@ Dokumen proyek (dalam Bahasa Indonesia) tersedia di folder [`docs/`](docs/README
 | DUPL (Software Test Document) | [DUPL_RestoNexa.pdf](docs/DUPL_RestoNexa.pdf) |
 | UAT (User Acceptance Test) | [UAT_RestoNexa.pdf](docs/UAT_RestoNexa.pdf) |
 | User Manual | [USERMANUAL_RestoNexa.pdf](docs/USERMANUAL_RestoNexa.pdf) |
-| Slide | Menyusul |
+| Slide | [Canva](https://canva.link/svi7vgx108i2vcn) |
 
 ---
 

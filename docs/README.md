@@ -32,4 +32,4 @@
 
 ## SLIDE
 
-Menyusul.
+- [Slide Presentasi (Canva)](https://canva.link/svi7vgx108i2vcn)
