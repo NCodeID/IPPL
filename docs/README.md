@@ -28,7 +28,7 @@
 
 ## USER MANUAL
 
-Menyusul.
+- [Panduan Pengguna RestoNexa (PDF)](USERMANUAL_RestoNexa.pdf)
 
 ## SLIDE
 

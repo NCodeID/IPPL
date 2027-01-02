@@ -268,7 +268,7 @@ Dokumen proyek (dalam Bahasa Indonesia) tersedia di folder [`docs/`](docs/README
 | DPPL (Software Design Description) | [DPPL_RestoNexa.pdf](docs/DPPL_RestoNexa.pdf) |
 | DUPL (Software Test Document) | [DUPL_RestoNexa.pdf](docs/DUPL_RestoNexa.pdf) |
 | UAT (User Acceptance Test) | [UAT_RestoNexa.pdf](docs/UAT_RestoNexa.pdf) |
-| User Manual | Menyusul |
+| User Manual | [USERMANUAL_RestoNexa.pdf](docs/USERMANUAL_RestoNexa.pdf) |
 | Slide | Menyusul |
 
 ---
