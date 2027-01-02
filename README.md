@@ -22,10 +22,16 @@
   <a href="#rbac-matrix">RBAC Matrix</a> •
   <a href="#quick-start">Quick Start</a> •
   <a href="#api-reference">API Reference</a> •
+  <a href="#documents">Documents</a> •
+  <a href="#demo-video">Demo Video</a> •
   <a href="#team">Team</a>
 </p>
 
 </div>
+
+---
+
+RestoNexa is a web-based point of sale system for a single restaurant outlet. Six staff roles work on the same data: dine-in and takeaway orders, the kitchen queue, cash and QRIS payments, ingredient stock, purchasing, and the cash ledger. The cashier and runner also get a menu suggestion based on items that customers often buy together.
 
 ---
 
@@ -83,11 +89,14 @@
   - Live table status tracking (`Available`, `Processing`, `Occupied`) and table management.
 - **Kitchen Queue**:
   - Clear two-step kitchen board (`Incoming` → `Cooking`) that auto-refreshes every 15 seconds.
-  - Instant status updates synced to Runner and Cashier screens.
+  - Status changes made in the kitchen show up on the Runner and Cashier screens.
 - **Payments & Midtrans QRIS**:
   - Automatic bill totals with service charge (5%) and PB1 tax (10%).
   - Cash payments with instant change calculation and printable receipts.
   - Midtrans QRIS support with automatic payment status checks.
+- **Menu Suggestions (Apriori)**:
+  - While an order is being created, the Cashier or Runner sees one menu item that is often bought together with the items in the cart, with its percentage.
+  - Rules are mined from completed and paid orders of the last 30 days (at least 50 orders) and cached for 24 hours.
 - **Inventory & Procurement**:
   - Ingredient stock automatically decreases when orders are placed and increases when purchases settle.
   - Link menu items to ingredient recipes so out-of-stock dishes are blocked automatically.
@@ -104,11 +113,11 @@
 
 | Role | Layout | Main Responsibilities |
 | :--- | :--- | :--- |
-| `admin` | Sidebar | Full overview, orders & checkout, table management, finance, reports, menu & stock CRUD, users & roles |
+| `admin` | Sidebar | Users, roles, permissions, and master data (categories, products, recipes, tables, units, ingredients & stock); read-only view of orders, procurement, finance, and reports. Cannot create orders, take payments, record cash, approve purchases, or delete users |
 | `akuntan` | Sidebar | Cash ledger, payment history, sales reports, best sellers, purchase & settlement approvals |
-| `kasir` | Command Rail | Checkout (Cash/QRIS), new orders, table holds, order monitoring, receipts |
+| `kasir` | Command Rail | Checkout (Cash/QRIS), new orders, table holds, order monitoring, serving takeaway orders, receipts |
 | `dapur` | Single Screen | Live incoming kitchen queue and cooking status updates |
-| `runner` | Single Screen | Live table floor grid, dine-in orders, and serving ready dishes |
+| `runner` | Single Screen | Live table floor grid, table holds, new orders, and serving ready dishes |
 | `gudang` | Single Screen | Purchase requests, expense settlement entry, and ingredient stock adjustments |
 
 ---
@@ -118,8 +127,8 @@
 | Layer | Technologies |
 | :--- | :--- |
 | **Frontend** | React 19, TypeScript 5.8, Vite 7, Tailwind CSS v4, shadcn/ui + Radix UI, React Router 7, React Hook Form + Zod v4, Axios, Lucide Icons |
-| **Backend** | Laravel 13, PHP 8.3+, Laravel Sanctum (SPA Cookie Auth), MySQL 8, Midtrans PHP SDK, L5-Swagger (OpenAPI) |
-| **Testing & Tooling** | Pest v4 (Feature & Concurrency Suites), ESLint 9, TypeScript `tsc --noEmit`, Prettier, Headless Chromium |
+| **Backend** | Laravel 13, PHP 8.4+, Laravel Sanctum (SPA Cookie Auth), MySQL 8, Midtrans PHP SDK, L5-Swagger (OpenAPI) |
+| **Testing & Tooling** | Pest v4 (Unit, Feature & Concurrency Suites), Vitest + Testing Library, ESLint 9, TypeScript `tsc --noEmit`, Prettier |
 
 ---
 
@@ -138,31 +147,74 @@
 
 ### Prerequisites
 
-- **PHP 8.3+** (`pdo_mysql`, `mbstring`, `openssl`, `bcmath`, `curl`) & **Composer 2**
-- **Node.js 20+** & **npm**
+- **PHP 8.4+** (`pdo_mysql`, `mbstring`, `openssl`, `bcmath`, `curl`) & **Composer 2**
+- **Node.js 22.22+ or 24.15+** & **npm**
 - **MySQL 8** running on `127.0.0.1:3306`
+
+Run the backend and the frontend in two separate terminals.
 
 ### 1. Backend Setup (`feat/backend-v2`)
 
 ```bash
-git clone -b feat/backend-v2 git@github.com:NCodeID/IPPL.git backend
+git clone -b feat/backend-v2 https://github.com/NCodeID/IPPL.git backend
 cd backend
 composer install
 cp .env.example .env
 php artisan key:generate
-# Configure DB_DATABASE, DB_USERNAME, DB_PASSWORD, and SANCTUM_STATEFUL_DOMAINS in .env
+```
+
+Create an empty database:
+
+```bash
+mysql -u root -p -e "CREATE DATABASE restonexa"
+```
+
+In `.env`, remove the `#` in front of the `DB_*` lines and fill in your MySQL settings:
+
+```dotenv
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=restonexa
+DB_USERNAME=root
+DB_PASSWORD=
+```
+
+Then create the tables with the demo data and start the server:
+
+```bash
 php artisan migrate --seed
 php artisan serve --host=localhost --port=8000
+```
+
+**Midtrans Sandbox (only needed for QRIS payments).** Fill these in `.env` with the keys from your [Midtrans Sandbox dashboard](https://dashboard.sandbox.midtrans.com). Never use production keys.
+
+```dotenv
+MIDTRANS_SERVER_KEY=
+MIDTRANS_CLIENT_KEY=
+MIDTRANS_MERCHANT_ID=
+MIDTRANS_IS_PRODUCTION=false
+MIDTRANS_PAYMENT_METHOD_ID=2
+```
+
+`MIDTRANS_PAYMENT_METHOD_ID` is the id of the QRIS row in `payment_methods` (`2` on a freshly seeded database). Without these settings everything else works, including cash payments.
+
+**Demo data for menu suggestions (optional, local only).** This adds 1,000 dummy orders so that suggestions appear. It does not change ingredient stock.
+
+```bash
+php artisan db:seed --class=DummyOrderSeeder
 ```
 
 ### 2. Frontend Setup (`feat/frontend-v2`)
 
 ```bash
-git clone -b feat/frontend-v2 git@github.com:NCodeID/IPPL.git frontend
+git clone -b feat/frontend-v2 https://github.com/NCodeID/IPPL.git frontend
 cd frontend
 npm install
 npm run dev -- --host localhost --port 5173
 ```
+
+No `.env` file is needed: the Vite dev server forwards `/api` and `/sanctum` to `http://localhost:8000`.
 
 Open **`http://localhost:5173/login`** in your browser.
 
@@ -184,22 +236,43 @@ Open **`http://localhost:5173/login`** in your browser.
 
 ## API Reference
 
-Interactive OpenAPI/Swagger documentation is available via `l5-swagger` on the backend (`/api/documentation`).
+OpenAPI/Swagger documentation for part of the endpoints is available via `l5-swagger` on the backend (`/api/documentation`). The table below lists the endpoints by domain.
 
 <details>
 <summary><strong>Core REST API Endpoints</strong></summary>
 
 | Domain | Endpoints |
 | :--- | :--- |
-| **Auth & RBAC** | `POST /api/login`, `POST /api/logout`, `GET /api/user`, `POST /api/register`, `apiResource /api/users`, `apiResource /api/roles`, `apiResource /api/permissions` |
-| **Catalog & Stock** | `GET/POST/PUT/DELETE /api/categories`, `GET/POST/PUT/DELETE /api/products`, `PUT /api/products/{id}/recipes`, `GET /api/units`, `GET/POST/PUT/DELETE /api/ingredients`, `POST /api/ingredients/{id}/adjust-stock` |
-| **Tables & Orders** | `GET/POST/PUT/DELETE /api/tables`, `GET /api/tables/summary`, `POST/PATCH/DELETE /api/tables/{id}/hold`, `GET/POST /api/orders`, `GET /api/orders/monitor`, `POST /api/orders/{id}/serve` |
+| **Auth & RBAC** | `POST /api/login`, `POST /api/logout`, `GET /api/user`, `POST /api/register`, `GET/PUT /api/users`, `apiResource /api/roles`, `apiResource /api/permissions` |
+| **Catalog & Stock** | `GET/POST/PUT/DELETE /api/categories`, `GET/POST/PUT/DELETE /api/products`, `PUT /api/products/{id}/recipes`, `GET/POST/PUT/DELETE /api/units`, `GET/POST/PUT/DELETE /api/ingredients`, `POST /api/ingredients/{id}/adjust-stock` |
+| **Tables & Orders** | `GET/POST/PUT/DELETE /api/tables`, `GET /api/tables/summary`, `POST/PATCH/DELETE /api/tables/{id}/hold`, `POST /api/orders`, `GET /api/orders/{id}`, `GET /api/orders/monitor`, `POST /api/orders/{id}/serve`, `GET /api/menu-recommendations` |
 | **Kitchen (KDS)** | `GET /api/kitchen/orders`, `POST /api/kitchen/orders/{id}/accept`, `POST /api/kitchen/orders/{id}/ready` |
-| **Checkout & QRIS** | `GET /api/cashier/checkout`, `POST /api/orders/{id}/payments`, `GET /api/orders/{id}/payments/{payment}`, `POST /api/orders/{id}/payments/{payment}/reconcile`, `GET /api/payments/history`, `GET /api/payments/{id}/receipt` |
+| **Checkout & QRIS** | `GET /api/cashier/checkout`, `POST /api/orders/{id}/payments`, `GET /api/orders/{id}/payments/{payment}`, `POST /api/orders/{id}/payments/{payment}/reconcile`, `GET /api/payments/history`, `GET /api/payments/{id}/receipt`, `POST /api/payments/midtrans/notifications` |
 | **Finance & Reports** | `GET /api/finance/summary`, `GET/POST /api/finance/transactions`, `GET /api/finance/categories`, `GET /api/sales-reports`, `GET /api/best-sellers` |
 | **Procurement** | `GET/POST /api/purchase-requests`, `POST /api/purchase-requests/{id}/approve\|reject`, `POST /api/purchase-requests/{id}/submit-settlement`, `GET /api/settlements`, `POST /api/settlements/{id}/complete\|revision` |
 
 </details>
+
+---
+
+## Documents
+
+Project documents (in Indonesian) are in the [`docs/`](docs/README.md) folder.
+
+| Document | File |
+| :--- | :--- |
+| SKPL (Software Requirements Specification) | [SKPL_RestoNexa.pdf](docs/SKPL_RestoNexa.pdf) |
+| DPPL (Software Design Description) | [DPPL_RestoNexa.pdf](docs/DPPL_RestoNexa.pdf) |
+| DUPL (Software Test Document) | [DUPL_RestoNexa.pdf](docs/DUPL_RestoNexa.pdf) |
+| UAT (User Acceptance Test) | [UAT_RestoNexa.pdf](docs/UAT_RestoNexa.pdf) |
+| User Manual | Menyusul |
+| Slide | Menyusul |
+
+---
+
+## Demo Video
+
+Menyusul.
 
 ---
 

@@ -12,8 +12,24 @@
 
 ## SKPL
 
+- [Spesifikasi Kebutuhan Perangkat Lunak (PDF)](SKPL_RestoNexa.pdf)
+
 ## DPPL
+
+- [Deskripsi Perancangan Perangkat Lunak (PDF)](DPPL_RestoNexa.pdf)
+
+## DUPL
+
+- [Dokumen Uji Perangkat Lunak (PDF)](DUPL_RestoNexa.pdf)
+
+## UAT
+
+- [User Acceptance Test (PDF)](UAT_RestoNexa.pdf)
 
 ## USER MANUAL
 
-## DLL
+Menyusul.
+
+## SLIDE
+
+Menyusul.
